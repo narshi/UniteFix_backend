@@ -4053,6 +4053,8 @@ export const newsEditions = pgTable("news_editions", {
   removedReason: text("removed_reason"),
   reads: integer("reads").notNull().default(0),
   linkViews: integer("link_views").notNull().default(0),
+  /** A scheduled edition (status 'scheduled') goes live at this moment, and followers are told then. */
+  releaseAt: timestamp("release_at"),
   notifiedAt: timestamp("notified_at"),
   publishedAt: timestamp("published_at"),
   createdAt: timestamp("created_at").defaultNow(),

@@ -35,7 +35,7 @@ type State = {
   pro: { active: boolean; source: "trial" | "paid" | null; trialEndsAt: string | null; paidUntil: string | null; until: string | null; trialBlock: string | null; alertLimit: number; alertsToday: number } | null;
   proSettings: { trialDays: number; alertDailyLimit: number; prices: Record<string, number> };
 };
-type Edition = { id: number; editionDate: string; title: string; headline: string | null; pageCount: number; fileSize: number; previewUrl: string | null; publicToken: string; status: string; removedReason: string | null; reads: number; linkViews: number; publishedAt: string };
+type Edition = { id: number; editionDate: string; title: string; headline: string | null; pageCount: number; fileSize: number; previewUrl: string | null; publicToken: string; status: string; removedReason: string | null; reads: number; linkViews: number; publishedAt: string; releaseAt: string | null };
 type Plan = { id: number; months: number; amountPaise: number; gstPaise: number; startsAt: string; endsAt: string; paidAt: string; invoiceDocumentId: number | null };
 
 const muted = "text-[hsl(215,20%,62%)]";
@@ -47,6 +47,10 @@ const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-
 const fmtDate = (d: string | Date) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const mb = (b: number) => `${(b / 1048576).toFixed(1)} MB`;
 const abs = (p: string) => `${window.location.origin}${p}`;
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+/** A day and a time in India, as the moment it is. */
+const istMoment = (day: string, time: string) => `${day}T${time}:00+05:30`;
+const fmtWhen = (d: string) => new Date(d).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const waShare = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;
 
 const STATUS: Record<string, { tone: string; label: string; text: string }> = {
@@ -200,6 +204,12 @@ export function HubNewsEditions() {
   const [prev, setPrev] = useState<{ blob: Blob; url: string; pages: number } | null>(null);
   const [making, setMaking] = useState(false);
   const [form, setForm] = useState({ editionDate: istToday(), title: "Main edition", headline: "" });
+  // Publish now, or at a time (e.g. uploaded tonight, out at 6 AM tomorrow).
+  const [when, setWhen] = useState<{ mode: "now" | "later"; day: string; time: string }>({ mode: "now", day: addDays(istToday(), 1), time: "06:00" });
+  const [moving, setMoving] = useState<{ e: Edition; day: string; time: string } | null>(null);
+  const later = when.mode === "later";
+  const releaseAt = later ? istMoment(when.day, when.time) : null;
+  const releasePast = !!releaseAt && new Date(releaseAt).getTime() < Date.now() + 60_000;
   const [pct, setPct] = useState<number | null>(null);
   const [removing, setRemoving] = useState<Edition | null>(null);
   useEffect(() => () => { if (prev) URL.revokeObjectURL(prev.url); }, [prev]);
@@ -220,12 +230,22 @@ export function HubNewsEditions() {
     fd.append("title", form.title.trim() || "Main edition");
     if (form.headline.trim()) fd.append("headline", form.headline.trim());
     fd.append("pageCount", String(prev.pages));
+    if (releaseAt) fd.append("releaseAt", releaseAt);
     setPct(0);
     try {
       const r = await uploadWithProgress(fd, setPct);
-      toast({ title: "Edition uploaded", description: r?.message });
+      toast({ title: releaseAt ? "Edition scheduled" : "Edition uploaded", description: r?.message });
       setFile(null); setPrev(null); setForm(f => ({ ...f, headline: "" })); refresh();
     } catch (e) { fail("Not uploaded")(e); } finally { setPct(null); }
+  };
+  const releaseNow = async (e: Edition) => {
+    try { const r: any = await apiRequest("POST", `/api/hub/news/editions/${e.id}/release`, {}); toast({ title: r?.message ?? "Published" }); refresh(); }
+    catch (err) { fail("Not published")(err); }
+  };
+  const saveMove = async () => {
+    if (!moving) return;
+    try { const r: any = await apiRequest("PATCH", `/api/hub/news/editions/${moving.e.id}/schedule`, { releaseAt: istMoment(moving.day, moving.time) }); toast({ title: r?.message ?? "Moved" }); setMoving(null); refresh(); }
+    catch (err) { fail("Not moved")(err); }
   };
   const remove = async () => {
     if (!removing) return;
@@ -258,9 +278,24 @@ export function HubNewsEditions() {
               <div><Label htmlFor="e-date">Edition date</Label><Input id="e-date" type="date" min={minDate} max={maxDate} value={form.editionDate} onChange={e => setForm({ ...form, editionDate: e.target.value })} /></div>
               <div><Label htmlFor="e-title">Edition</Label><Input id="e-title" maxLength={60} placeholder="Main edition" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} /><p className={`mt-1 text-xs ${muted}`}>Name city editions, e.g. "Sirsi edition".</p></div>
               <div className="sm:col-span-2"><Label htmlFor="e-head">Top headline (optional — shown in the notification and on shared links)</Label><Input id="e-head" maxLength={200} value={form.headline} onChange={e => setForm({ ...form, headline: e.target.value })} /></div>
+              <div className="sm:col-span-2 space-y-2">
+                <Label>When readers get it</Label>
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="When readers get it">
+                  <Button type="button" size="sm" variant={!later ? "default" : "outline"} role="radio" aria-checked={!later} onClick={() => setWhen({ ...when, mode: "now" })}>Now</Button>
+                  <Button type="button" size="sm" variant={later ? "default" : "outline"} role="radio" aria-checked={later} onClick={() => { setWhen({ ...when, mode: "later" }); if (form.editionDate === istToday() && when.day > istToday()) setForm({ ...form, editionDate: when.day <= maxDate ? when.day : form.editionDate }); }}>At a time I choose</Button>
+                </div>
+                {later && (
+                  <div className="flex flex-wrap items-end gap-3">
+                    <div><Label htmlFor="e-rday" className="text-xs">Day</Label><Input id="e-rday" type="date" min={istToday()} max={addDays(istToday(), 3)} value={when.day} onChange={e => setWhen({ ...when, day: e.target.value })} /></div>
+                    <div><Label htmlFor="e-rtime" className="text-xs">Time (India)</Label><Input id="e-rtime" type="time" step={300} value={when.time} onChange={e => setWhen({ ...when, time: e.target.value })} /></div>
+                    <div className="flex gap-1 pb-0.5">{["05:00", "06:00", "07:00"].map(t => <Button key={t} type="button" size="sm" variant="ghost" onClick={() => setWhen({ ...when, time: t })}>{t.replace(/^0/, "")} AM</Button>)}</div>
+                  </div>
+                )}
+                {later && <p className={`text-xs ${releasePast ? "text-rose-300" : muted}`}>{releasePast ? "That time has passed. Choose a later time." : <>Goes live on <b className="text-white">{fmtWhen(releaseAt!)}</b>{s.data.paper.status === "live" ? ", and your followers are told then." : "."} Until then readers cannot see it.</>}</p>}
+              </div>
               <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-                <Button onClick={publish} disabled={!file || !prev || uploading || making}>{uploading ? `Uploading… ${pct}%` : s.data.paper.status === "live" ? "Publish to readers" : "Upload"}</Button>
-                {s.data.paper.status === "live" && <span className={`text-xs ${muted}`}>Your followers are notified of the day's first edition.</span>}
+                <Button onClick={publish} disabled={!file || !prev || uploading || making || releasePast}>{uploading ? `Uploading… ${pct}%` : later ? `Schedule for ${fmtWhen(releaseAt!)}` : s.data.paper.status === "live" ? "Publish to readers" : "Upload"}</Button>
+                {s.data.paper.status === "live" && !later && <span className={`text-xs ${muted}`}>Your followers are notified of the day's first edition.</span>}
               </div>
             </div>
             <div>
@@ -288,8 +323,15 @@ export function HubNewsEditions() {
                       <td className="py-2 pr-3 text-right tabular-nums text-white">{e.pageCount}</td>
                       <td className="py-2 pr-3 text-right tabular-nums text-white">{e.reads.toLocaleString("en-IN")}</td>
                       <td className="py-2 pr-3 text-right tabular-nums text-white">{e.linkViews.toLocaleString("en-IN")}</td>
-                      <td className="py-2 pr-3"><Chip tone={e.status === "live" ? "good" : e.status === "removed" ? "bad" : "muted"}>{e.status === "live" ? "Live" : e.status === "removed" ? "Removed" : "Past its days"}</Chip></td>
+                      <td className="py-2 pr-3"><Chip tone={e.status === "live" ? "good" : e.status === "scheduled" ? "info" : e.status === "removed" ? "bad" : "muted"}>{e.status === "live" ? "Live" : e.status === "scheduled" ? `Scheduled · ${fmtWhen(e.releaseAt!)}` : e.status === "removed" ? "Removed" : "Past its days"}</Chip></td>
                       <td className="py-2 text-right">
+                        {e.status === "scheduled" && manage && (
+                          <div className="flex flex-wrap justify-end gap-1">
+                            <Button size="sm" variant="ghost" onClick={() => releaseNow(e)}>Publish now</Button>
+                            <Button size="sm" variant="ghost" onClick={() => { const t = new Date(new Date(e.releaseAt!).getTime() + 330 * 60_000).toISOString(); setMoving({ e, day: t.slice(0, 10), time: t.slice(11, 16) }); }}>Change time</Button>
+                            <Button size="sm" variant="ghost" className="text-rose-300" onClick={() => setRemoving(e)}>Remove</Button>
+                          </div>
+                        )}
                         {e.status === "live" && (
                           <div className="flex flex-wrap justify-end gap-1">
                             <Button size="sm" variant="ghost" asChild><a href={waShare(`${name} — ${fmtDay(e.editionDate)}${e.headline ? `\n${e.headline}` : ""}\n\nRead it on UniteFix: ${link}`)} target="_blank" rel="noreferrer">WhatsApp</a></Button>
@@ -306,6 +348,17 @@ export function HubNewsEditions() {
           </div>
         )}
       </Panel>
+      <Dialog open={!!moving} onOpenChange={o => !o && setMoving(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>When should it go live?</DialogTitle>
+            <DialogDescription>{moving && `${moving.e.title}, ${fmtDay(moving.e.editionDate)}. Readers get it, and followers are told, at the time you choose (India time).`}</DialogDescription></DialogHeader>
+          {moving && <div className="flex flex-wrap items-end gap-3">
+            <div><Label htmlFor="m-day" className="text-xs">Day</Label><Input id="m-day" type="date" min={istToday()} max={addDays(istToday(), 3)} value={moving.day} onChange={e => setMoving({ ...moving, day: e.target.value })} /></div>
+            <div><Label htmlFor="m-time" className="text-xs">Time</Label><Input id="m-time" type="time" step={300} value={moving.time} onChange={e => setMoving({ ...moving, time: e.target.value })} /></div>
+          </div>}
+          <DialogFooter><Button variant="outline" onClick={() => setMoving(null)}>Cancel</Button><Button onClick={saveMove} disabled={!moving || new Date(istMoment(moving.day, moving.time)).getTime() < Date.now() + 60_000}>Save time</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!removing} onOpenChange={o => !o && setRemoving(null)}>
         <DialogContent>
           <DialogHeader><DialogTitle>Remove this edition?</DialogTitle>

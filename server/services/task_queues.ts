@@ -810,6 +810,8 @@ export function startBackgroundJobs(): void {
     intervals.push(setInterval(celebrationsTick, 5 * 60 * 1000));
     setTimeout(celebrationsTick, 115000);
     intervals.push(setInterval(newsTick, 60 * 60 * 1000));
+    // Newspapers: scheduled editions go live on the minute they were set for.
+    intervals.push(setInterval(() => { import('./news.service').then(m => m.NewsService.releaseDue()).catch(e => logger.error('[JOBS] news release failed', { error: e?.message })); }, 60 * 1000));
     setTimeout(newsTick, 125000);
     intervals.push(setInterval(billDueRetainers, SIX_HOURS));
     // Withdrawals sent to Cashfree and still "processing": ask Cashfree how each ended, and

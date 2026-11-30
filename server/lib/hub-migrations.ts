@@ -2020,6 +2020,11 @@ const BLOCKS: Array<[string, string]> = [
       );
       CREATE INDEX IF NOT EXISTS news_events_paper_idx ON news_events(paper_id, kind, created_at);
     `],
+    // Newspapers: an edition can be scheduled to go live at a chosen time. Additive only.
+    ['news: scheduled editions', `
+      ALTER TABLE news_editions ADD COLUMN IF NOT EXISTS release_at TIMESTAMP;
+      CREATE INDEX IF NOT EXISTS news_editions_release_idx ON news_editions(release_at) WHERE status = 'scheduled';
+    `],
 ];
 
 export async function runHubMigrations(client: PoolClient): Promise<void> {

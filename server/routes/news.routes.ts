@@ -7,7 +7,8 @@
  *     POST   /api/hub/news/logo                multipart "file"
  *     POST   /api/hub/news/submit              ask UniteFix to put the paper live
  *     GET    /api/hub/news/editions
- *     POST   /api/hub/news/editions            multipart "file" (PDF) + "preview" (image) + editionDate, title, headline, pageCount
+ *     POST   /api/hub/news/editions            multipart "file" (PDF) + "preview" (image) + editionDate, title, headline, pageCount, releaseAt (optional: schedule)
+ *     POST   /api/hub/news/editions/:id/release   publish a scheduled edition now; PATCH …/schedule { releaseAt }
  *     DELETE /api/hub/news/editions/:id
  *     GET    /api/hub/news/plans, POST /api/hub/news/plans { months }, POST /api/hub/news/plans/:id/confirm
  *     POST   /api/hub/news/trial               start the Paper Pro free trial (once per business)
@@ -167,8 +168,9 @@ export function registerNewsRoutes(app: Express) {
             if (!pdf) throw new HubError('Choose the edition PDF.', 'NO_FILE');
             const b = parse(z.object({
                 editionDate: z.string().max(10), title: z.string().max(60).optional(), headline: z.string().max(200).optional(),
-                pageCount: z.coerce.number().int().min(1).max(200).optional(),
+                pageCount: z.coerce.number().int().min(1).max(200).optional(), releaseAt: z.string().max(40).optional(),
             }), req.body ?? {});
+            NewsService.releaseTime(b.releaseAt);   // a bad time is refused before the upload is stored
             const pv = files?.preview?.[0];
             const preview = pv ? async () => {
                 try { return (await uploadImageBuffer(pv.buffer, `news/${ctxOf(req).partnerCode}/previews`, { maxWidth: 1400, maxHeight: 1400 })).url; }
@@ -178,9 +180,19 @@ export function registerNewsRoutes(app: Express) {
             const paper = await NewsService.paperOf(ctxOf(req).businessPartnerId);
             res.status(201).json({
                 success: true,
-                message: paper?.status === 'live' ? 'Published. Your followers have been told.' : 'Uploaded. Readers will see it once UniteFix puts your paper live.',
+                message: row.status === 'scheduled' ? `Scheduled for ${new Date(row.releaseAt!).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. It goes live${paper?.status === 'live' ? ' and your followers are told' : ''} then.`
+                    : paper?.status === 'live' ? 'Published. Your followers have been told.' : 'Uploaded. Readers will see it once UniteFix puts your paper live.',
                 data: row,
             });
+        } catch (e) { hubError(e, res, next); }
+    });
+    app.post('/api/hub/news/editions/:id/release', active, mod, hubCan('ops:manage'), async (req, res, next) => {
+        try { await NewsService.releaseNow(ctxOf(req), Number(req.params.id)); res.json({ success: true, message: 'Published now.' }); } catch (e) { hubError(e, res, next); }
+    });
+    app.patch('/api/hub/news/editions/:id/schedule', active, mod, hubCan('ops:manage'), async (req, res, next) => {
+        try {
+            const e = await NewsService.reschedule(ctxOf(req), Number(req.params.id), String(req.body?.releaseAt ?? ''));
+            res.json({ success: true, message: `Now scheduled for ${new Date(e.releaseAt!).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}.`, data: e });
         } catch (e) { hubError(e, res, next); }
     });
     app.delete('/api/hub/news/editions/:id', active, mod, hubCan('ops:manage'), async (req, res, next) => {

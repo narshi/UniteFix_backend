@@ -4,7 +4,8 @@
  *
  *   The paper     name, language, city, logo; reviewed by UniteFix before
  *                 readers see it (draft → submitted → live; paused by staff)
- *   Editions      a PDF per day (or per city edition). The PDF is private;
+ *   Editions      a PDF per day (or per city edition), now or scheduled for a
+ *                 time (e.g. uploaded tonight for 6 AM). The PDF is private;
  *                 a preview — the top half of page 1, made in the partner's
  *                 browser at upload — is public, for shared links.
  *   Readers       anyone signed in to the app; they follow papers and are
@@ -23,7 +24,7 @@
 import crypto from 'crypto';
 import Razorpay from 'razorpay';
 import { db } from '../db';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, sql, lte } from 'drizzle-orm';
 import { newsPapers, newsEditions, newsFollows, newsReads, newsArchivePlans, businessPartners, type NewsPaper, type NewsEdition } from '@shared/schema';
 import { HubError, type HubContext } from './partner-hub.service';
 import { NewsStorage, NewsStorageUnavailable } from '../lib/news-storage';
@@ -43,6 +44,8 @@ export const PLAN_MONTHS = [1, 3, 6] as const;
 /** Paper Pro before GST, in paise, until UniteFix sets its own prices (Admin → News). */
 const DEFAULT_PRICE: Record<number, number> = { 1: 49900, 3: 129900, 6: 239900 };
 export const MAX_PDF_BYTES = 30 * 1024 * 1024;
+/** How far ahead an edition can be scheduled. */
+export const MAX_SCHEDULE_HOURS = 72;
 
 const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -105,7 +108,7 @@ export class NewsService {
     static async readiness(bpId: number) {
         const [bp] = await db.select({ status: businessPartners.status }).from(businessPartners).where(eq(businessPartners.id, bpId)).limit(1);
         const p = await this.paperOf(bpId);
-        const [ed] = p ? await db.select({ n: sql<number>`count(*)::int` }).from(newsEditions).where(and(eq(newsEditions.paperId, p.id), eq(newsEditions.status, 'live'))) : [{ n: 0 }];
+        const [ed] = p ? await db.select({ n: sql<number>`count(*)::int` }).from(newsEditions).where(and(eq(newsEditions.paperId, p.id), inArray(newsEditions.status, ['live', 'scheduled']))) : [{ n: 0 }];
         const checks = [
             { label: 'Your business is approved by UniteFix', done: bp?.status === 'active' },
             { label: 'The paper\'s name, language and city', done: !!p?.name && !!p.language && !!p.city },
@@ -141,7 +144,17 @@ export class NewsService {
     // Editions
     // ══════════════════════════════════════════════════════════════════════
 
-    static async publish(ctx: Ctx, input: { editionDate: string; title?: string | null; headline?: string | null; pageCount?: number | null; pdf: Buffer; preview?: () => Promise<string | null> }) {
+    /** A release time: at least a minute away, at most MAX_SCHEDULE_HOURS ahead. null = now. */
+    static releaseTime(raw: string | null | undefined): Date | null {
+        if (!raw) return null;
+        const t = new Date(raw);
+        if (Number.isNaN(t.getTime())) throw new HubError('Choose the day and time to publish.', 'BAD_TIME');
+        if (t.getTime() < Date.now() + 60_000) throw new HubError('That time has passed. Choose a later time, or publish now.', 'PAST_TIME');
+        if (t.getTime() > Date.now() + MAX_SCHEDULE_HOURS * 3_600_000) throw new HubError(`An edition can be scheduled up to ${MAX_SCHEDULE_HOURS / 24} days ahead.`, 'TOO_FAR');
+        return t;
+    }
+
+    static async publish(ctx: Ctx, input: { editionDate: string; title?: string | null; headline?: string | null; pageCount?: number | null; pdf: Buffer; preview?: () => Promise<string | null>; releaseAt?: string | null }) {
         const p = await this.requirePaper(ctx.businessPartnerId);
         if (p.status === 'paused') throw new HubError('Your paper is paused by UniteFix. New editions cannot be published until it is turned back on.', 'PAUSED', 409);
         if (!isDay(input.editionDate)) throw new HubError('Choose the edition date.', 'NO_DATE');
@@ -151,8 +164,9 @@ export class NewsService {
         if (input.pdf.length > MAX_PDF_BYTES) throw new HubError(`The PDF is ${(input.pdf.length / 1048576).toFixed(1)} MB. Up to ${MAX_PDF_BYTES / 1048576} MB — export it at a lower image quality.`, 'TOO_BIG');
         const pages = Math.floor(Number(input.pageCount ?? 1));
         if (!(pages >= 1 && pages <= 200)) throw new HubError('Page count must be 1 to 200.', 'BAD_PAGES');
+        const releaseAt = this.releaseTime(input.releaseAt);
         const title = input.title?.trim().slice(0, 60) || 'Main edition';
-        const [dupe] = await db.select({ id: newsEditions.id }).from(newsEditions).where(and(eq(newsEditions.paperId, p.id), eq(newsEditions.editionDate, input.editionDate), eq(newsEditions.status, 'live'), sql`lower(${newsEditions.title}) = ${title.toLowerCase()}`)).limit(1);
+        const [dupe] = await db.select({ id: newsEditions.id }).from(newsEditions).where(and(eq(newsEditions.paperId, p.id), eq(newsEditions.editionDate, input.editionDate), inArray(newsEditions.status, ['live', 'scheduled']), sql`lower(${newsEditions.title}) = ${title.toLowerCase()}`)).limit(1);
         if (dupe) throw new HubError(`The ${title} for ${input.editionDate} is already up. Remove it first to upload a corrected one.`, 'DUPLICATE', 409);
 
         // The preview is stored only once the edition itself is accepted.
@@ -166,8 +180,10 @@ export class NewsService {
         try {
             const [row] = await db.insert(newsEditions).values({
                 paperId: p.id, editionDate: input.editionDate, title, headline: input.headline?.trim().slice(0, 200) || null, pageCount: pages,
-                fileKey, fileSize: input.pdf.length, previewUrl, publicToken: token(), status: 'live', publishedAt: new Date(),
+                fileKey, fileSize: input.pdf.length, previewUrl, publicToken: token(),
+                ...(releaseAt ? { status: 'scheduled', releaseAt } : { status: 'live', publishedAt: new Date() }),
             }).returning();
+            if (releaseAt) return row;   // readers and followers get it at releaseAt (releaseDue)
             // Today's paper (or tomorrow's, put up overnight) — not a back-dated upload.
             if (p.status === 'live' && input.editionDate >= addDays(istToday(), -1)) void this.notifyFollowers(p, row).catch(e => logger.warn(`[NEWS] notify failed: ${e?.message}`));
             return row;
@@ -192,6 +208,35 @@ export class NewsService {
         return followers.length;
     }
 
+    /** Scheduled editions whose time has come go live, and followers are told. Runs every minute. */
+    static async releaseDue(now = new Date()) {
+        const due = await db.update(newsEditions).set({ status: 'live', publishedAt: now })
+            .where(and(eq(newsEditions.status, 'scheduled'), lte(newsEditions.releaseAt, now))).returning();
+        for (const e of due) {
+            const [p] = await db.select().from(newsPapers).where(eq(newsPapers.id, e.paperId)).limit(1);
+            if (p?.status === 'live' && e.editionDate >= addDays(istToday(), -1)) await this.notifyFollowers(p, e).catch(err => logger.warn(`[NEWS] notify failed: ${err?.message}`));
+        }
+        if (due.length) logger.info(`[NEWS] released ${due.length} scheduled edition(s)`);
+        return due.length;
+    }
+
+    /** The paper publishes a scheduled edition now, or moves its time. */
+    static async releaseNow(ctx: Ctx, id: number) {
+        const p = await this.requirePaper(ctx.businessPartnerId);
+        const [e] = await db.update(newsEditions).set({ releaseAt: new Date() }).where(and(eq(newsEditions.id, id), eq(newsEditions.paperId, p.id), eq(newsEditions.status, 'scheduled'))).returning({ id: newsEditions.id });
+        if (!e) throw new HubError('That edition is not waiting to be published.', 'NOT_SCHEDULED', 409);
+        await this.releaseDue();
+        return e;
+    }
+    static async reschedule(ctx: Ctx, id: number, raw: string) {
+        const p = await this.requirePaper(ctx.businessPartnerId);
+        const releaseAt = this.releaseTime(raw)!;
+        if (!releaseAt) throw new HubError('Choose the day and time to publish.', 'BAD_TIME');
+        const [e] = await db.update(newsEditions).set({ releaseAt }).where(and(eq(newsEditions.id, id), eq(newsEditions.paperId, p.id), eq(newsEditions.status, 'scheduled'))).returning();
+        if (!e) throw new HubError('That edition is not waiting to be published.', 'NOT_SCHEDULED', 409);
+        return e;
+    }
+
     static async hubEditions(bpId: number) {
         const p = await this.paperOf(bpId);
         if (!p) return [];
@@ -202,10 +247,10 @@ export class NewsService {
     static async removeEdition(ctx: Ctx, id: number, reason = 'Removed by the paper') {
         const p = await this.requirePaper(ctx.businessPartnerId);
         const [cur] = await db.select({ key: newsEditions.fileKey }).from(newsEditions)
-            .where(and(eq(newsEditions.id, id), eq(newsEditions.paperId, p.id), eq(newsEditions.status, 'live'))).limit(1);
+            .where(and(eq(newsEditions.id, id), eq(newsEditions.paperId, p.id), inArray(newsEditions.status, ['live', 'scheduled']))).limit(1);
         if (!cur) throw new HubError('Edition not found', 'NOT_FOUND', 404);
         const [e] = await db.update(newsEditions).set({ status: 'removed', removedReason: reason, fileKey: null })
-            .where(and(eq(newsEditions.id, id), eq(newsEditions.status, 'live'))).returning({ id: newsEditions.id });
+            .where(and(eq(newsEditions.id, id), inArray(newsEditions.status, ['live', 'scheduled']))).returning({ id: newsEditions.id });
         if (!e) throw new HubError('Edition not found', 'NOT_FOUND', 404);
         await NewsStorage.remove(cur.key);
         return e;
