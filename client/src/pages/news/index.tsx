@@ -183,6 +183,9 @@ function ReaderPage({ id }: { id: string }) {
   const [progress, setProgress] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [page, setPage] = useState(1);
+  // Like a printed paper: pages turn. "Scroll" keeps the long view with zoom.
+  const [mode, setModeState] = useState<"book" | "scroll">(() => { try { return localStorage.getItem("uf-reader-mode") === "scroll" ? "scroll" : "book"; } catch { return "book"; } });
+  const setMode = (m: "book" | "scroll") => { setModeState(m); try { localStorage.setItem("uf-reader-mode", m); } catch { /* private mode */ } };
   const inApp = typeof window !== "undefined" && !!(window as any).ReactNativeWebView;
   useEffect(() => {
     document.body.style.background = "#3A3631";
@@ -214,6 +217,12 @@ function ReaderPage({ id }: { id: string }) {
       <div><p>Opening the paper…</p><div className="mx-auto mt-3 h-1.5 w-48 overflow-hidden rounded bg-white/20"><div className="h-full bg-white transition-all" style={{ width: `${Math.max(5, progress)}%` }} /></div></div>
     </div>
   );
+  const modeButton = (
+    <button type="button" onClick={() => setMode(mode === "book" ? "scroll" : "book")} className="h-10 rounded-full bg-black/60 px-4 text-sm text-white">
+      {mode === "book" ? "Scroll & zoom" : "Turn pages"}
+    </button>
+  );
+  if (mode === "book") return <BookView doc={doc} startPage={page} onPage={setPage} modeButton={modeButton} showPage={!inApp} />;
   return (
     <div className="min-h-screen bg-[#3A3631] pb-24">
       <div className={zoom > 1 ? "overflow-x-auto" : ""}>
@@ -225,6 +234,94 @@ function ReaderPage({ id }: { id: string }) {
         {!inApp && <span className="rounded-full bg-black/60 px-3 py-1.5 text-sm tabular-nums text-white">Page {page} of {doc.numPages}</span>}
         <button type="button" aria-label="Zoom out" disabled={zoom <= 1} onClick={() => setZoom(z => Math.max(1, z - 0.5))} className="grid h-10 w-10 place-items-center rounded-full bg-black/60 text-xl text-white disabled:opacity-40">−</button>
         <button type="button" aria-label="Zoom in" disabled={zoom >= 3} onClick={() => setZoom(z => Math.min(3, z + 0.5))} className="grid h-10 w-10 place-items-center rounded-full bg-black/60 text-xl text-white disabled:opacity-40">+</button>
+        {modeButton}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The paper as a book: each page turns with a paper curl (swipe, tap the edge,
+ * or the arrows). One page at a time on a phone held upright, two side by
+ * side on a wide screen. Pages are drawn to pictures starting from the one
+ * open, then its neighbours, then the rest.
+ */
+function BookView({ doc, startPage, onPage, modeButton, showPage }: { doc: any; startPage: number; onPage: (n: number) => void; modeButton: ReactNode; showPage: boolean }) {
+  const host = useRef<HTMLDivElement>(null);
+  const flip = useRef<any>(null);
+  const [current, setCurrent] = useState(startPage);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const el = host.current; if (!el) return;
+    let gone = false;
+    const urls: string[] = [];
+    (async () => {
+      const first = await doc.getPage(1);
+      const v = first.getViewport({ scale: 1 });
+      const ratio = v.height / v.width;
+      // page-flip moves these elements itself, so they are made outside React.
+      const book = document.createElement("div");
+      el.appendChild(book);
+      const pages: HTMLDivElement[] = [];
+      for (let i = 1; i <= doc.numPages; i++) {
+        const d = document.createElement("div");
+        d.style.cssText = "background:#fff;overflow:hidden;";
+        const img = document.createElement("img");
+        img.alt = `Page ${i}`; img.draggable = false;
+        img.style.cssText = "width:100%;height:100%;object-fit:contain;display:block;opacity:0;transition:opacity .25s";
+        const ph = document.createElement("span");
+        ph.textContent = `Page ${i}`;
+        ph.style.cssText = "position:absolute;inset:0;display:grid;place-items:center;color:#94a3b8;font:14px system-ui";
+        d.appendChild(ph); d.appendChild(img);
+        book.appendChild(d); pages.push(d);
+      }
+      const W = el.clientWidth, H = el.clientHeight;
+      const pw = Math.max(200, Math.min(W, H / ratio)), ph = pw * ratio;
+      const { PageFlip } = await import("page-flip");
+      if (gone) return;
+      const pf = new PageFlip(book, {
+        width: Math.round(pw), height: Math.round(ph), size: "stretch", minWidth: 200, maxWidth: 2400, minHeight: 280, maxHeight: 3600,
+        usePortrait: true, showCover: false, drawShadow: true, maxShadowOpacity: 0.45, flippingTime: 700, mobileScrollSupport: false,
+        autoSize: true, showPageCorners: true, startPage: Math.max(0, Math.min(doc.numPages, startPage) - 1), swipeDistance: 20,
+      });
+      pf.loadFromHTML(pages);
+      pf.on("flip", (e) => { const n = Number(e.data) + 1; setCurrent(n); onPage(n); });
+      flip.current = pf; setReady(true);
+      const start = Math.max(1, Math.min(doc.numPages, startPage));
+      const order = [start, start + 1, start - 1, start + 2, ...Array.from({ length: doc.numPages }, (_, i) => i + 1)]
+        .filter((n, i, a) => n >= 1 && n <= doc.numPages && a.indexOf(n) === i);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      for (const n of order) {
+        if (gone) return;
+        try {
+          const p = await doc.getPage(n);
+          const base = p.getViewport({ scale: 1 });
+          const vp = p.getViewport({ scale: Math.min(2400, Math.round(pw * dpr)) / base.width });
+          const c = document.createElement("canvas");
+          c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+          await p.render({ canvasContext: c.getContext("2d")!, viewport: vp }).promise;
+          const blob: Blob | null = await new Promise(r => c.toBlob(r, "image/jpeg", 0.86));
+          c.width = 0; c.height = 0;
+          if (!blob || gone) continue;
+          const url = URL.createObjectURL(blob); urls.push(url);
+          const img = pages[n - 1].querySelector("img")!;
+          img.onload = () => { img.style.opacity = "1"; const ph = pages[n - 1].querySelector("span"); if (ph) ph.style.display = "none"; };
+          img.src = url;
+        } catch { /* a page that cannot be drawn keeps its placeholder */ }
+      }
+    })();
+    return () => { gone = true; try { flip.current?.destroy(); } catch { /* already gone */ } flip.current = null; urls.forEach(u => URL.revokeObjectURL(u)); if (el) el.innerHTML = ""; };
+    // The book is built once per document; startPage only sets where it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc]);
+  return (
+    <div className="flex min-h-screen flex-col bg-[#3A3631]">
+      <div ref={host} className="mx-auto w-full flex-1 overflow-hidden px-2 pt-2" style={{ height: "calc(100vh - 76px)", maxWidth: 1400 }} aria-label="Newspaper pages, swipe to turn" />
+      <div className="fixed inset-x-0 bottom-0 z-10 flex items-center justify-center gap-2 bg-gradient-to-t from-black/70 to-transparent px-4 pt-6" style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 12px)" }}>
+        <button type="button" aria-label="Previous page" disabled={!ready || current <= 1} onClick={() => flip.current?.flipPrev()} className="grid h-10 w-10 place-items-center rounded-full bg-black/60 text-xl text-white disabled:opacity-40">‹</button>
+        {showPage && <span className="rounded-full bg-black/60 px-3 py-1.5 text-sm tabular-nums text-white">Page {current} of {doc.numPages}</span>}
+        <button type="button" aria-label="Next page" disabled={!ready || current >= doc.numPages} onClick={() => flip.current?.flipNext()} className="grid h-10 w-10 place-items-center rounded-full bg-black/60 text-xl text-white disabled:opacity-40">›</button>
+        {modeButton}
       </div>
     </div>
   );

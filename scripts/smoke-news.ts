@@ -6,7 +6,7 @@
  *   Readers find, follow and read it (signed, expiring reader links; the PDF
  *   is never public), are notified once a day, and share links that show only
  *   the preview. Storage keeps 3 days free and 30 days on a paid archive plan
- *   (₹129 / ₹249 / ₹399 + GST, with a UniteFix invoice); the clean-up job
+ *   (Paper Pro, at prices UniteFix sets, + GST, with a UniteFix invoice); the clean-up job
  *   removes the rest and warns before a plan ends. Staff take down editions
  *   and pause papers.
  *
@@ -73,8 +73,8 @@ async function main() {
         check('a media partner gets the Newsroom', me.body?.data?.modules?.includes('newsroom'));
         check('others cannot open the Newsroom', (await api.get('/api/hub/news', other.t)).status === 403);
         const s0 = await api.get('/api/hub/news', T);
-        check('no paper yet; the checklist and prices (₹129 / ₹249 / ₹399 + 18% GST)', s0.status === 200 && s0.body.data.paper === null && !s0.body.data.readiness.ready
-            && s0.body.data.prices.map((p: any) => `${p.months}:${p.pricePaise}:${p.totalPaise}`).join() === '1:12900:15222,3:24900:29382,6:39900:47082', JSON.stringify(s0.body?.data?.prices));
+        check('no paper yet; the checklist and Paper Pro prices (default ₹499 / ₹1,299 / ₹2,399 + 18% GST)', s0.status === 200 && s0.body.data.paper === null && !s0.body.data.readiness.ready
+            && s0.body.data.prices.map((p: any) => `${p.months}:${p.pricePaise}:${p.totalPaise}`).join() === '1:49900:58882,3:129900:153282,6:239900:283082', JSON.stringify(s0.body?.data?.prices));
         check('an edition cannot be uploaded before the paper is set up', (await api.upload('/api/hub/news/editions', edition({ editionDate: today }), T)).body?.code === 'NO_PAPER');
         check('the language must be one of the list', (await api.put('/api/hub/news/paper', { name: 'Tattvanishtha', language: 'klingon' }, T)).body?.code === 'BAD_LANGUAGE');
         const sv = await api.put('/api/hub/news/paper', { name: 'ತತ್ತ್ವನಿಷ್ಠ Tattvanishtha', language: 'kannada', city: 'Karwar', frequency: 'daily', description: 'Karwar\'s Kannada daily since 1998.' }, T);
@@ -175,14 +175,14 @@ async function main() {
         check('the archive runs one calendar month from now', pl1.status === 'paid' && days1 >= 28 && days1 <= 31 && pp1.archiveUntil!.getTime() === pl1.endsAt!.getTime());
         const [doc] = await db.select().from(taxDocuments).where(eq(taxDocuments.id, pl1.invoiceDocumentId!));
         const lines = await db.select().from(taxDocumentLines).where(eq(taxDocumentLines.documentId, doc.id));
-        check('UniteFix invoices it: ₹129 + 18% GST, SAC 998315', doc.issuer === 'unitefix' && doc.recipientPartnerId === paperP.bp.id && doc.purpose === 'news_archive' && doc.totalPaise === 15222
+        check('UniteFix invoices it: ₹499 + 18% GST, SAC 998315', doc.issuer === 'unitefix' && doc.recipientPartnerId === paperP.bp.id && doc.purpose === 'news_archive' && doc.totalPaise === 58882
             && lines[0]?.hsnSac === '998315', JSON.stringify({ t: doc.totalPaise, sac: lines[0]?.hsnSac }));
         const st1 = await api.get('/api/hub/news', T);
         check('the paper now keeps 30 days', st1.body?.data?.keepsDays === 30 && !!st1.body.data.archiveUntil);
         check('…so an edition from last week can be uploaded', (await api.upload('/api/hub/news/editions', edition({ editionDate: add(today, -8) }), T)).status === 201);
         const b3 = await api.post('/api/hub/news/plans', { months: 3 }, T);
         const [pl3] = await db.select().from(newsArchivePlans).where(eq(newsArchivePlans.id, b3.body.data.planId));
-        check('buying 3 more months adds on after the current plan', pl3.startsAt!.getTime() === pl1.endsAt!.getTime() && pl3.amountPaise === 24900 && pl3.gstPaise === 4482);
+        check('buying 3 more months adds on after the current plan', pl3.startsAt!.getTime() === pl1.endsAt!.getTime() && pl3.amountPaise === 129900 && pl3.gstPaise === 23382);
         const again = await NewsService.applyPayment({ planId: pl3.id, paymentId: 'pay_again' });
         const docs3 = await db.select().from(taxDocuments).where(and(eq(taxDocuments.recipientPartnerId, paperP.bp.id), eq(taxDocuments.purpose, 'news_archive')));
         check('a payment applied twice (callback and webhook) counts once', again.razorpayPaymentId !== 'pay_again' && docs3.length === 2);

@@ -41,6 +41,7 @@ import { HubTravelTrips, HubTravelFleet } from "@/pages/hub/travel";
 import { HubVenuePage, HubVenueSpaces, HubVenueCalendar, HubVenueRequests, HubReviews } from "@/pages/hub/venue";
 import { HubPortfolioPage, HubPortfolioAlbums, HubPortfolioAlbum, HubPortfolioDates } from "@/pages/hub/portfolio";
 import { HubNewsPaper, HubNewsEditions, HubNewsPlan } from "@/pages/hub/news";
+import { HubNewsAnalytics, HubNewsBreaking, HubNewsAds } from "@/pages/hub/news-pro";
 
 export interface HubEntry {
   path: string;
@@ -114,7 +115,10 @@ export const HUB_ENTRIES: HubEntry[] = [
   // Newspapers.
   { path: "/partner/news", component: HubNewsPaper, module: "newsroom", perm: "ops:view", nav: { group: "Newsroom", label: "Your paper", icon: "newspaper" } },
   { path: "/partner/news/editions", component: HubNewsEditions, module: "newsroom", perm: "ops:view", nav: { group: "Newsroom", label: "Editions", icon: "upload_file" } },
-  { path: "/partner/news/plan", component: HubNewsPlan, module: "newsroom", perm: "money:view", nav: { group: "Newsroom", label: "Archive plan", icon: "inventory_2" } },
+  { path: "/partner/news/breaking", component: HubNewsBreaking, module: "newsroom", perm: "ops:view", nav: { group: "Newsroom", label: "Breaking news", icon: "campaign" } },
+  { path: "/partner/news/ads", component: HubNewsAds, module: "newsroom", perm: "ops:view", nav: { group: "Newsroom", label: "Ads", icon: "ad_units" } },
+  { path: "/partner/news/analytics", component: HubNewsAnalytics, module: "newsroom", perm: "ops:view", nav: { group: "Newsroom", label: "Analytics", icon: "insights" } },
+  { path: "/partner/news/plan", component: HubNewsPlan, module: "newsroom", perm: "money:view", nav: { group: "Newsroom", label: "Paper Pro", icon: "workspace_premium" } },
   { path: "/partner/reviews", component: HubReviews, module: "venue", anyModule: ["venue", "portfolio", "events"], perm: "ops:view", nav: { group: "Customers", label: "Reviews", icon: "reviews" } },
 
   // Travel partners: trips UniteFix assigns, prices it asks for, and the checked fleet.

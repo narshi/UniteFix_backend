@@ -18,7 +18,8 @@ import { useScreenInsets } from '../../theme/layout';
 
 interface ScreenHeaderProps {
     title: string;
-    onBack: () => void;
+    /** Leave out on a tab's own screen: there is nothing to go back to. */
+    onBack?: () => void;
     rightAction?: React.ReactNode;
     variant?: 'default' | 'transparent';
 }
@@ -35,15 +36,17 @@ export function ScreenHeader({ title, onBack, rightAction, variant = 'default' }
                 isTransparent && styles.transparent,
             ]}
         >
-            <TouchableOpacity
-                onPress={onBack}
-                style={styles.backBtn}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                accessibilityRole="button"
-                accessibilityLabel="Go back"
-            >
-                <ArrowLeft size={20} color={colors.textPrimary} strokeWidth={2.2} />
-            </TouchableOpacity>
+            {onBack ? (
+                <TouchableOpacity
+                    onPress={onBack}
+                    style={styles.backBtn}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Go back"
+                >
+                    <ArrowLeft size={20} color={colors.textPrimary} strokeWidth={2.2} />
+                </TouchableOpacity>
+            ) : null}
 
             <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={1.3} accessibilityRole="header">{title}</Text>
 

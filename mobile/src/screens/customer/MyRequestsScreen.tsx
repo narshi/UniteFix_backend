@@ -1009,7 +1009,8 @@ const sectionStyles = StyleSheet.create({
 
 // ==================== MAIN SCREEN ====================
 
-export function MyRequestsScreen() {
+/** `embedded`: shown inside the Activity tab, which has the title. */
+export function MyRequestsScreen({ embedded }: { embedded?: boolean } = {}) {
     const { headerTop, tabContent } = useScreenInsets();
     const { data: requests, isLoading, refetch, isRefetching } = useServiceRequests();
     const {
@@ -1123,9 +1124,9 @@ export function MyRequestsScreen() {
     if (isLoading && historyLoading) {
         return (
             <View style={styles.container}>
-                <View style={[styles.header, { paddingTop: headerTop }]}>
+                {!embedded && <View style={[styles.header, { paddingTop: headerTop }]}>
                     <Text style={styles.headerTitle}>My Bookings</Text>
-                </View>
+                </View>}
                 <View style={styles.segmentPlaceholder} />
                 <View style={{ paddingHorizontal: spacing.xl, paddingTop: spacing.sm }}>
                     {[1, 2, 3].map((i) => (
@@ -1139,12 +1140,14 @@ export function MyRequestsScreen() {
     return (
         <View style={styles.container}>
             {/* Header */}
+{!embedded && (
             <View style={[styles.header, { paddingTop: headerTop }]}>
                 <Text style={styles.headerTitle}>My Bookings</Text>
                 <Text style={styles.headerSub}>
                     {activeRequests.length} active · {totalPast} past
                 </Text>
             </View>
+            )}
 
             {/* Segmented Control */}
             <SegmentedControl

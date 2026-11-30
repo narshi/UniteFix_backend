@@ -1957,6 +1957,69 @@ const BLOCKS: Array<[string, string]> = [
       CREATE INDEX IF NOT EXISTS partner_fee_rules_lookup_idx ON partner_fee_rules(stream, business_partner_id, ftth_operator_id, effective_from);
       ALTER TABLE event_bookings ADD COLUMN IF NOT EXISTS commission_rule JSONB;
     `],
+    // Paper Pro: trial, alert limits, breaking news, the paper's ads, reader events. Additive only.
+    ['news: paper pro', `
+      ALTER TABLE news_papers ADD COLUMN IF NOT EXISTS pro_trial_started_at TIMESTAMP;
+      ALTER TABLE news_papers ADD COLUMN IF NOT EXISTS pro_trial_ends_at TIMESTAMP;
+      ALTER TABLE news_papers ADD COLUMN IF NOT EXISTS pro_trial_reminded INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE news_papers ADD COLUMN IF NOT EXISTS alert_daily_limit INTEGER;
+      ALTER TABLE news_follows ADD COLUMN IF NOT EXISTS alerts_muted BOOLEAN NOT NULL DEFAULT FALSE;
+      CREATE TABLE IF NOT EXISTS news_alerts (
+        id SERIAL PRIMARY KEY,
+        paper_id INTEGER NOT NULL REFERENCES news_papers(id) ON DELETE CASCADE,
+        headline TEXT NOT NULL,
+        body TEXT,
+        image_url TEXT,
+        edition_id INTEGER,
+        status TEXT NOT NULL DEFAULT 'live',
+        removed_reason TEXT,
+        recipients INTEGER NOT NULL DEFAULT 0,
+        opens INTEGER NOT NULL DEFAULT 0,
+        reports INTEGER NOT NULL DEFAULT 0,
+        created_by INTEGER,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS news_alerts_paper_idx ON news_alerts(paper_id, created_at);
+      CREATE TABLE IF NOT EXISTS news_alert_reports (
+        alert_id INTEGER NOT NULL REFERENCES news_alerts(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL,
+        reason TEXT,
+        created_at TIMESTAMP DEFAULT NOW(),
+        PRIMARY KEY (alert_id, user_id)
+      );
+      CREATE TABLE IF NOT EXISTS news_ads (
+        id SERIAL PRIMARY KEY,
+        paper_id INTEGER NOT NULL REFERENCES news_papers(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        advertiser TEXT,
+        image_url TEXT NOT NULL,
+        link_url TEXT,
+        phone TEXT,
+        whatsapp TEXT,
+        starts_on TEXT NOT NULL,
+        ends_on TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active',
+        removed_reason TEXT,
+        views INTEGER NOT NULL DEFAULT 0,
+        taps INTEGER NOT NULL DEFAULT 0,
+        calls INTEGER NOT NULL DEFAULT 0,
+        created_by INTEGER,
+        created_at TIMESTAMP DEFAULT NOW(),
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS news_ads_paper_idx ON news_ads(paper_id, status);
+      CREATE TABLE IF NOT EXISTS news_events (
+        id SERIAL PRIMARY KEY,
+        paper_id INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        edition_id INTEGER,
+        alert_id INTEGER,
+        ad_id INTEGER,
+        user_id INTEGER,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS news_events_paper_idx ON news_events(paper_id, kind, created_at);
+    `],
 ];
 
 export async function runHubMigrations(client: PoolClient): Promise<void> {

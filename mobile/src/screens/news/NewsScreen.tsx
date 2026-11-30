@@ -1,7 +1,7 @@
 /**
  * Newspapers — the reader's local papers.
  *
- *   Today        the latest editions of the papers you follow
+ *   Today        breaking news, then the latest editions of the papers you follow
  *   All papers   every paper on UniteFix, by language; follow the ones you read
  *
  * Reading is free. Following a paper means a notification when each new
@@ -12,7 +12,7 @@ import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl } from 'react-native';
 import { Image } from 'expo-image';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Newspaper, Search, Check, Plus, BookOpen } from 'lucide-react-native';
+import { Newspaper, Search, Check, Plus, BookOpen, Zap } from 'lucide-react-native';
 import { apiClient } from '../../api/client';
 import { ScreenHeader, EmptyState } from '../../components/ui';
 import { colors } from '../../theme/colors';
@@ -20,6 +20,9 @@ import { typography } from '../../theme/typography';
 import { spacing, radii, shadows } from '../../theme/spacing';
 import { useScreenInsets } from '../../theme/layout';
 import { newsDay, NEWS_INK, NEWS_PAPER, NEWS_RED } from './newsKit';
+import { ago } from './NewsAlertScreen';
+
+type AlertItem = { id: number; paperId: number; paper: string; logoUrl: string | null; headline: string; imageUrl: string | null; at: string };
 
 export type FeedItem = { id: number; paperId: number; paper: string; logoUrl: string | null; language: string; editionDate: string; title: string; headline: string | null; pageCount: number; previewUrl: string | null; shareUrl: string; read?: boolean };
 type PaperCard = { id: number; name: string; language: string; languageLabel: string; city: string | null; frequency: string; description: string | null; logoUrl: string | null; followers: number; following: boolean; latest: FeedItem | null };
@@ -48,8 +51,12 @@ export function FollowButton({ following, busy, onPress, compact }: { following:
 }
 
 export function NewsScreen({ navigation, route }: any) {
-    const { scrollBottom } = useScreenInsets();
+    const { scrollBottom, tabContent } = useScreenInsets();
+    const inTab = route?.name === 'NewsTab';
+    const bottom = inTab ? tabContent : scrollBottom;
     const [tab, setTab] = useState<'today' | 'all'>(route?.params?.tab ?? 'today');
+    React.useEffect(() => { if (route?.params?.tab) setTab(route.params.tab); }, [route?.params?.tab]);
+    const breaking = useQuery<AlertItem[]>({ queryKey: ['news', 'alerts'], queryFn: async () => (await apiClient.get('/api/news/alerts')).data.data });
     const [lang, setLang] = useState<string | null>(null);
     const [q, setQ] = useState('');
     const { toggle, busy } = useFollow();
@@ -61,7 +68,21 @@ export function NewsScreen({ navigation, route }: any) {
     const following = all.filter(p => p.following).length;
     const openEdition = (e: FeedItem) => navigation.navigate('NewsReader', { editionId: e.id, paper: e.paper, date: e.editionDate });
     const refreshing = feed.isRefetching || papers.isRefetching;
-    const refresh = () => { void feed.refetch(); void papers.refetch(); };
+    const refresh = () => { void feed.refetch(); void papers.refetch(); void breaking.refetch(); };
+    const strip = breaking.data?.length ? (
+        <View style={{ gap: spacing.sm, marginBottom: spacing.xs }}>
+            <View style={s.breakHead}><Zap size={15} color={NEWS_RED} /><Text style={s.breakTitle}>Breaking</Text></View>
+            {breaking.data.slice(0, 5).map(a => (
+                <TouchableOpacity key={a.id} style={s.breakItem} onPress={() => navigation.navigate('NewsAlert', { alertId: a.id })} accessibilityRole="button" accessibilityLabel={`Breaking, ${a.paper}: ${a.headline}`}>
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                        <Text style={s.breakMeta} numberOfLines={1}>{a.paper} · {ago(a.at)}</Text>
+                        <Text style={s.breakHeadline} numberOfLines={2}>{a.headline}</Text>
+                    </View>
+                    {a.imageUrl ? <Image source={{ uri: a.imageUrl }} style={s.breakImg} contentFit="cover" /> : null}
+                </TouchableOpacity>
+            ))}
+        </View>
+    ) : null;
 
     const header = (
         <View style={s.tabs} accessibilityRole="tablist">
@@ -75,14 +96,15 @@ export function NewsScreen({ navigation, route }: any) {
 
     return (
         <View style={s.screen}>
-            <ScreenHeader title="Newspapers" onBack={() => navigation.goBack()} />
+            <ScreenHeader title="Newspapers" onBack={inTab ? undefined : () => navigation.goBack()} />
             {header}
             {tab === 'today' ? (
                 <FlatList
                     data={feed.data ?? []}
                     keyExtractor={e => String(e.id)}
-                    contentContainerStyle={[s.list, { paddingBottom: scrollBottom }]}
+                    contentContainerStyle={[s.list, { paddingBottom: bottom }]}
                     refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
+                    ListHeaderComponent={strip}
                     ListEmptyComponent={feed.isLoading ? <ActivityIndicator style={{ marginTop: spacing['3xl'] }} color={NEWS_RED} /> : (
                         <EmptyState icon={<Newspaper size={40} color={colors.textTertiary} />} title={following ? 'No new editions yet' : 'Follow your local papers'}
                             description={following ? 'New editions of the papers you follow appear here the moment they come out.' : 'Read them free, and get a notification the moment each new edition comes out.'}
@@ -107,7 +129,7 @@ export function NewsScreen({ navigation, route }: any) {
                 <FlatList
                     data={shown}
                     keyExtractor={p => String(p.id)}
-                    contentContainerStyle={[s.list, { paddingBottom: scrollBottom }]}
+                    contentContainerStyle={[s.list, { paddingBottom: bottom }]}
                     refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
                     keyboardShouldPersistTaps="handled"
                     ListHeaderComponent={
@@ -183,4 +205,10 @@ const s = StyleSheet.create({
     chipOn: { backgroundColor: NEWS_INK, borderColor: NEWS_INK },
     chipText: { ...typography.caption, color: NEWS_INK },
     chipTextOn: { color: '#fff', fontWeight: '700' },
+    breakHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    breakTitle: { ...typography.label, color: NEWS_RED, textTransform: 'uppercase', letterSpacing: 1 },
+    breakItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: '#fff', borderRadius: radii.lg, padding: spacing.md, borderLeftWidth: 3, borderLeftColor: NEWS_RED, ...shadows.xs },
+    breakMeta: { ...typography.small, color: colors.textTertiary },
+    breakHeadline: { ...typography.bodySemibold, color: NEWS_INK },
+    breakImg: { width: 64, height: 48, borderRadius: radii.sm, backgroundColor: '#F1EEE7' },
 });

@@ -269,7 +269,7 @@ export function HomeScreen() {
                     language={language}
                     onLanguage={setLanguage}
                     onBell={() => navigation.navigate('Notifications')}
-                    onAvatar={() => navigation.navigate('ProfileTab')}
+                    onAvatar={() => navigation.navigate('Profile')}
                     onLocation={() => navigation.navigate('LocationSelection')}
                     onSearch={() => search()}
                 />
@@ -339,7 +339,7 @@ export function HomeScreen() {
                 style={{ opacity: barOpacity, transform: [{ translateY: barShift }] }}
                 onSearch={() => search()}
                 onBell={() => navigation.navigate('Notifications')}
-                onAvatar={() => navigation.navigate('ProfileTab')}
+                onAvatar={() => navigation.navigate('Profile')}
             />
 
             {/* Customer Care FAB, placed from the real safe-area inset so the

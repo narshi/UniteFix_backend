@@ -267,6 +267,9 @@ export class NotificationService {
             // ── Newspapers: a new edition of a paper the reader follows ──
             case 'news_edition':
                 return { stack: 'CustomerMain', screen: 'NewsReader', params: { editionId: Number(data.editionId) }, anyStack: true };
+            // ── Newspapers: breaking news from a paper the reader follows ──
+            case 'news_alert':
+                return { stack: 'CustomerMain', screen: 'NewsAlert', params: { alertId: Number(data.alertId) }, anyStack: true };
 
             // ── Service expert: assignments ────────────────────────────
             case 'assignment_new':

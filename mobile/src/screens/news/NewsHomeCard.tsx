@@ -25,7 +25,7 @@ export function NewsHomeCard({ navigation }: { navigation: any }) {
 
     if (!followed || !items.length) {
         return (
-            <TouchableOpacity style={s.invite} onPress={() => navigation.navigate('News', { tab: followed ? 'today' : 'all' })} activeOpacity={0.85} accessibilityRole="button">
+            <TouchableOpacity style={s.invite} onPress={() => navigation.navigate('CustomerTabs', { screen: 'NewsTab', params: { tab: followed ? 'today' : 'all' } })} activeOpacity={0.85} accessibilityRole="button">
                 <View style={s.inviteIcon}><Newspaper size={20} color={NEWS_RED} strokeWidth={2.2} /></View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={s.inviteTitle}>Newspapers</Text>
@@ -38,7 +38,7 @@ export function NewsHomeCard({ navigation }: { navigation: any }) {
 
     return (
         <View style={s.box}>
-            <TouchableOpacity style={s.head} onPress={() => navigation.navigate('News')} accessibilityRole="button" accessibilityLabel="All newspapers">
+            <TouchableOpacity style={s.head} onPress={() => navigation.navigate('CustomerTabs', { screen: 'NewsTab' })} accessibilityRole="button" accessibilityLabel="All newspapers">
                 <Text style={s.title}>Today's papers</Text>
                 <View style={s.more}><Text style={s.moreText}>All</Text><ChevronRight size={16} color={NEWS_RED} /></View>
             </TouchableOpacity>

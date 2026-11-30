@@ -38,11 +38,10 @@ export const linkingConfig: LinkingOptions<any> = {
                     CustomerTabs: {
                         screens: {
                             HomeTab: 'home',
-                            BookingsTab: 'bookings',
+                            NewsTab: 'news',
                             TravelTab: 'travel',
                             ShopTab: 'shop',
-                            OrdersTab: 'orders',
-                            ProfileTab: 'profile',
+                            BookingsTab: 'bookings',
                         },
                     },
                     ServiceRequest: 'service/new',
@@ -55,6 +54,8 @@ export const linkingConfig: LinkingOptions<any> = {
                     Checkout: 'checkout',
                     OrderDetail: 'order/:id',
                     ShopOrders: 'shop/orders',
+                    Profile: 'profile',
+                    NewsAlert: 'news/alert/:alertId',
                     SupportTicket: 'support',
                     TripPlanner: 'travel/plan',
                 },

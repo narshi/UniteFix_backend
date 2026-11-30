@@ -8,7 +8,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native';
 import { Image } from 'expo-image';
 import { useQuery } from '@tanstack/react-query';
-import { Share2, Newspaper, ChevronRight, BellRing } from 'lucide-react-native';
+import { Share2, Newspaper, ChevronRight, BellRing, Zap } from 'lucide-react-native';
+import { Switch } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { NewsAdCard, type NewsAd } from './NewsAdCard';
+import { ago } from './NewsAlertScreen';
 import { apiClient } from '../../api/client';
 import { ScreenHeader, EmptyState } from '../../components/ui';
 import { colors } from '../../theme/colors';
@@ -20,7 +24,8 @@ import { newsDay, sharePaper, NEWS_INK, NEWS_PAPER, NEWS_RED } from './newsKit';
 
 type Paper = {
     id: number; code: string | null; name: string; languageLabel: string; city: string | null; frequency: string; description: string | null; logoUrl: string | null;
-    followers: number; following: boolean; keepsDays: number; shareUrl: string | null; editions: FeedItem[];
+    followers: number; following: boolean; alertsMuted?: boolean; keepsDays: number; shareUrl: string | null; editions: FeedItem[];
+    alerts?: Array<{ id: number; headline: string; imageUrl: string | null; at: string }>; ad?: NewsAd | null;
 };
 
 export function NewsPaperScreen({ navigation, route }: any) {
@@ -30,6 +35,14 @@ export function NewsPaperScreen({ navigation, route }: any) {
     const { toggle, busy } = useFollow();
     const q = useQuery<Paper>({ queryKey: ['news', 'paper', paperId], queryFn: async () => (await apiClient.get(`/api/news/papers/${paperId}`)).data.data, enabled: !!paperId });
     const [joined, setJoined] = useState(false);
+    const qc = useQueryClient();
+    const [muting, setMuting] = useState(false);
+    const setMuted = async (muted: boolean) => {
+        if (!q.data) return;
+        setMuting(true);
+        try { await apiClient.post(`/api/news/papers/${q.data.id}/alerts`, { muted }); await q.refetch(); void qc.invalidateQueries({ queryKey: ['news', 'alerts'] }); }
+        catch { /* the switch stays as it was */ } finally { setMuting(false); }
+    };
     const autoFollowed = useRef(false);
     const p = q.data;
 
@@ -70,9 +83,24 @@ export function NewsPaperScreen({ navigation, route }: any) {
                         <FollowButton following={p.following} busy={busy === p.id} onPress={() => toggle(p.id, !p.following)} />
                         <Text style={s.followers}>{p.followers.toLocaleString('en-IN')} {p.followers === 1 ? 'reader follows' : 'readers follow'}</Text>
                     </View>
+                    {p.following && (
+                        <View style={s.muteRow}>
+                            <Text style={s.muteText}>Breaking news from {p.name}</Text>
+                            <Switch value={!p.alertsMuted} onValueChange={v => setMuted(!v)} disabled={muting} trackColor={{ true: NEWS_RED, false: '#CFC6B4' }} thumbColor="#fff" accessibilityLabel={`Breaking news notifications from ${p.name}`} />
+                        </View>
+                    )}
                     {joined && <View style={s.joined}><BellRing size={16} color={NEWS_RED} /><Text style={s.joinedText}>You follow {p.name}. We'll tell you when each new edition is out.</Text></View>}
                 </View>
 
+                {p.alerts?.length ? <>
+                    <Text style={[s.section, { color: NEWS_RED }]}>Breaking</Text>
+                    {p.alerts.map(a => (
+                        <TouchableOpacity key={a.id} style={s.alert} onPress={() => navigation.navigate('NewsAlert', { alertId: a.id })} accessibilityRole="button">
+                            <Zap size={16} color={NEWS_RED} />
+                            <View style={{ flex: 1, minWidth: 0 }}><Text style={s.alertHead} numberOfLines={2}>{a.headline}</Text><Text style={s.edMeta}>{ago(a.at)}</Text></View>
+                        </TouchableOpacity>
+                    ))}
+                </> : null}
                 <Text style={s.section}>Editions</Text>
                 {!p.editions.length ? <Text style={s.none}>No edition in the last {p.keepsDays} days.</Text> : p.editions.map(e => (
                     <TouchableOpacity key={e.id} style={s.edition} onPress={() => navigation.navigate('NewsReader', { editionId: e.id, paper: p.name, date: e.editionDate })} accessibilityRole="button" accessibilityLabel={`${newsDay(e.editionDate)}${e.title !== 'Main edition' ? `, ${e.title}` : ''}`}>
@@ -85,6 +113,7 @@ export function NewsPaperScreen({ navigation, route }: any) {
                         <ChevronRight size={18} color={colors.textTertiary} />
                     </TouchableOpacity>
                 ))}
+                {p.ad ? <NewsAdCard ad={p.ad} /> : null}
                 <Text style={s.keeps}>{p.name} keeps the last {p.keepsDays} days of editions on UniteFix.</Text>
             </ScrollView>
         </View>
@@ -113,4 +142,8 @@ const s = StyleSheet.create({
     edHead: { ...typography.caption, color: '#3D372F' },
     edMeta: { ...typography.small, color: colors.textTertiary },
     keeps: { ...typography.small, color: colors.textTertiary, textAlign: 'center', marginTop: spacing.sm },
+    muteRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch', gap: spacing.md, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: '#EEE8DC' },
+    muteText: { ...typography.caption, color: NEWS_INK, flex: 1 },
+    alert: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: '#fff', borderRadius: radii.lg, padding: spacing.md, borderLeftWidth: 3, borderLeftColor: NEWS_RED, ...shadows.xs },
+    alertHead: { ...typography.bodySemibold, color: NEWS_INK },
 });

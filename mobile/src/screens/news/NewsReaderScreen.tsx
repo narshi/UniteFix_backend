@@ -1,7 +1,8 @@
 /**
  * Reading an edition. The app asks for a signed reader link (it expires in 30
  * minutes, and counts the read for the paper) and shows UniteFix's reader in a
- * WebView: every page, drawn as you scroll, with zoom.
+ * WebView: pages turn like a printed paper (or scroll, with zoom). The paper's
+ * ad, when it runs one, sits in a slim bar under the pages.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -14,8 +15,9 @@ import { ScreenHeader } from '../../components/ui';
 import { typography } from '../../theme/typography';
 import { spacing, radii } from '../../theme/spacing';
 import { newsDay, shareEdition, NEWS_RED } from './newsKit';
+import { NewsAdCard, type NewsAd } from './NewsAdCard';
 
-type Opened = { url: string; edition: { id: number; paper: string; editionDate: string; title: string; headline: string | null; pageCount: number; shareUrl: string } };
+type Opened = { url: string; ad?: NewsAd | null; edition: { id: number; paper: string; editionDate: string; title: string; headline: string | null; pageCount: number; shareUrl: string } };
 
 export function NewsReaderScreen({ navigation, route }: any) {
     const editionId: number = route.params?.editionId;
@@ -24,6 +26,7 @@ export function NewsReaderScreen({ navigation, route }: any) {
     const [error, setError] = useState<string | null>(null);
     const [pages, setPages] = useState<{ page: number; of: number } | null>(null);
     const [webFailed, setWebFailed] = useState(false);
+    const [adHidden, setAdHidden] = useState(false);
 
     const open = useCallback(async () => {
         setError(null); setWebFailed(false); setOpened(null);
@@ -92,6 +95,7 @@ export function NewsReaderScreen({ navigation, route }: any) {
                     }}
                 />
             )}
+            {opened?.ad && !adHidden && !error && !webFailed ? <NewsAdCard ad={opened.ad} compact onClose={() => setAdHidden(true)} /> : null}
         </View>
     );
 }

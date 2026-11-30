@@ -31,11 +31,11 @@ export type OnboardingStackParamList = {
 
 export type CustomerTabParamList = {
     HomeTab: undefined;
-    BookingsTab: undefined;
+    NewsTab: { tab?: 'today' | 'all' } | undefined;
     TravelTab: undefined;
     ShopTab: undefined;
-    OrdersTab: undefined;
-    ProfileTab: undefined;
+    /** My activity: service requests and Shop orders. */
+    BookingsTab: { view?: 'requests' | 'orders' } | undefined;
 };
 
 export type PartnerTabParamList = {

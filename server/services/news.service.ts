@@ -12,11 +12,12 @@
  *   Shared links  /news/e/<token>: the paper, the date, half of the first page
  *                 and "install the app to read the rest". The app opens the
  *                 full edition through a signed reader link that expires.
- *   Archive       3 days of editions free; a paid plan keeps 30 days —
- *                 ₹129 for 1 month, ₹249 for 3, ₹399 for 6, plus GST, paid
- *                 online, with a UniteFix tax invoice. Older editions are
- *                 removed by the clean-up job (file deleted, the row kept for
- *                 the paper's numbers).
+ *   Paper Pro     3 days of editions free. Paper Pro (news-pro.service.ts)
+ *                 keeps 30 days and adds breaking news, the paper's own ads
+ *                 and analytics: a free trial once, then 1, 3 or 6 months at
+ *                 prices UniteFix sets, plus GST, paid online, with a UniteFix
+ *                 tax invoice. Older editions are removed by the clean-up job
+ *                 (file deleted, the row kept for the paper's numbers).
  */
 
 import crypto from 'crypto';
@@ -39,7 +40,8 @@ export const FREQUENCIES = ['daily', 'weekly', 'fortnightly', 'monthly'] as cons
 export const FREE_DAYS = 3;
 export const ARCHIVE_DAYS = 30;
 export const PLAN_MONTHS = [1, 3, 6] as const;
-const DEFAULT_PRICE: Record<number, number> = { 1: 12900, 3: 24900, 6: 39900 };
+/** Paper Pro before GST, in paise, until UniteFix sets its own prices (Admin → News). */
+const DEFAULT_PRICE: Record<number, number> = { 1: 49900, 3: 129900, 6: 239900 };
 export const MAX_PDF_BYTES = 30 * 1024 * 1024;
 
 const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
@@ -67,11 +69,13 @@ export class NewsService {
         return p;
     }
 
-    static retentionDays(p: Pick<NewsPaper, 'archiveUntil'>) {
-        return p.archiveUntil && p.archiveUntil > new Date() ? ARCHIVE_DAYS : FREE_DAYS;
+    /** Paper Pro (paid, or the free trial) keeps 30 days; otherwise 3. */
+    static retentionDays(p: Pick<NewsPaper, 'archiveUntil'> & Partial<Pick<NewsPaper, 'proTrialEndsAt'>>) {
+        const now = new Date();
+        return (p.archiveUntil && p.archiveUntil > now) || (p.proTrialEndsAt && p.proTrialEndsAt > now) ? ARCHIVE_DAYS : FREE_DAYS;
     }
     /** The oldest edition date readers can still open. */
-    static windowStart(p: Pick<NewsPaper, 'archiveUntil'>) {
+    static windowStart(p: Pick<NewsPaper, 'archiveUntil'> & Partial<Pick<NewsPaper, 'proTrialEndsAt'>>) {
         return addDays(istToday(), -(this.retentionDays(p) - 1));
     }
 
@@ -255,13 +259,16 @@ export class NewsService {
         if (!p) throw new HubError('This paper is not available.', 'NOT_FOUND', 404);
         const eds = await db.select().from(newsEditions).where(and(eq(newsEditions.paperId, p.id), eq(newsEditions.status, 'live'), gte(newsEditions.editionDate, this.windowStart(p))))
             .orderBy(desc(newsEditions.editionDate), asc(newsEditions.title));
-        const following = userId ? !!(await db.select().from(newsFollows).where(and(eq(newsFollows.userId, userId), eq(newsFollows.paperId, p.id))).limit(1))[0] : false;
+        const follow = userId ? (await db.select().from(newsFollows).where(and(eq(newsFollows.userId, userId), eq(newsFollows.paperId, p.id))).limit(1))[0] : undefined;
+        const following = !!follow;
+        const { NewsPro } = await import('./news-pro.service');
         const { followers } = await this.stats(p.id);
         const [bp] = await db.select({ code: businessPartners.partnerCode }).from(businessPartners).where(eq(businessPartners.id, p.businessPartnerId)).limit(1);
         return {
             id: p.id, code: bp?.code ?? null, name: p.name, language: p.language, languageLabel: LANGUAGES[p.language] ?? p.language, city: p.city, frequency: p.frequency, description: p.description,
-            logoUrl: p.logoUrl, followers, following, keepsDays: this.retentionDays(p), shareUrl: bp ? `/news/p/${bp.code}` : null,
+            logoUrl: p.logoUrl, followers, following, alertsMuted: follow?.alertsMuted ?? false, keepsDays: this.retentionDays(p), shareUrl: bp ? `/news/p/${bp.code}` : null,
             editions: eds.map(e => this.editionView(e, p)),
+            alerts: await NewsPro.recentAlerts({ paperId: p.id }), ad: await NewsPro.pickAd(p),
         };
     }
 
@@ -281,7 +288,8 @@ export class NewsService {
         const [first] = await db.insert(newsReads).values({ userId, editionId }).onConflictDoNothing().returning();
         if (first) await db.update(newsEditions).set({ reads: sql`${newsEditions.reads} + 1` }).where(eq(newsEditions.id, editionId));
         const exp = Math.floor(Date.now() / 1000) + 30 * 60;
-        return { url: `/news/read/${editionId}?exp=${exp}&sig=${this.sign(editionId, exp)}`, edition: this.editionView(r.e, r.p) };
+        const { NewsPro } = await import('./news-pro.service');
+        return { url: `/news/read/${editionId}?exp=${exp}&sig=${this.sign(editionId, exp)}`, edition: this.editionView(r.e, r.p), ad: await NewsPro.pickAd(r.p) };
     }
 
     static sign(editionId: number, exp: number) {
@@ -312,7 +320,11 @@ export class NewsService {
             .where(and(eq(newsEditions.publicToken, tok), readable())).limit(1);
         if (!r) return null;
         const available = r.e.status === 'live' && r.e.editionDate >= this.windowStart(r.p);
-        if (available && count) await db.update(newsEditions).set({ linkViews: sql`${newsEditions.linkViews} + 1` }).where(eq(newsEditions.id, r.e.id));
+        if (available && count) {
+            await db.update(newsEditions).set({ linkViews: sql`${newsEditions.linkViews} + 1` }).where(eq(newsEditions.id, r.e.id));
+            const { newsEvents } = await import('@shared/schema');
+            await db.insert(newsEvents).values({ paperId: r.p.id, kind: 'link_view', editionId: r.e.id }).catch(() => null);
+        }
         return { ...this.editionView(r.e, r.p), available, paperCode: r.code, city: r.p.city, languageLabel: LANGUAGES[r.p.language] ?? r.p.language, editionId: r.e.id };
     }
 
@@ -361,7 +373,7 @@ export class NewsService {
         }
         const order = await rzp.orders.create({ amount: price.totalPaise, currency: 'INR', receipt: `news_${plan.id}`, notes: { payment_type: 'news_archive', news_plan_id: String(plan.id), business_partner_id: String(ctx.businessPartnerId) } });
         await db.update(newsArchivePlans).set({ razorpayOrderId: order.id }).where(eq(newsArchivePlans.id, plan.id));
-        return { planId: plan.id, orderId: order.id, keyId: process.env.RAZORPAY_KEY_ID!, amount: price.totalPaise / 100, description: `${p.name} — 30-day archive, ${months} month${months === 1 ? '' : 's'}` };
+        return { planId: plan.id, orderId: order.id, keyId: process.env.RAZORPAY_KEY_ID!, amount: price.totalPaise / 100, description: `${p.name} — Paper Pro, ${months} month${months === 1 ? '' : 's'}` };
     }
 
     static async confirmPlan(ctx: Ctx, planId: number, b: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) {
@@ -402,7 +414,7 @@ export class NewsService {
             const doc = await TaxDocumentService.create(tx as any, {
                 docKind: 'tax_invoice', issuer: 'unitefix', seriesKey: 'uf-news', prefix: 'UF', letter: 'N', purpose: 'news_archive',
                 recipientPartnerId: bp.id, supplier: await TaxDocumentService.unitefixParty(), recipient: TaxDocumentService.partnerParty(bp),
-                lines: [{ description: `UniteFix newspaper archive — ${paper.name}: 30 days of editions kept, ${plan.months} month${plan.months === 1 ? '' : 's'} (${fmt(start)} to ${fmt(end)})`, hsnSac: sac, quantity: 1, unit: 'plan', ratePaise: plan.amountPaise, taxablePaise: plan.amountPaise, gstRate, taxPaise: plan.gstPaise }],
+                lines: [{ description: `UniteFix Paper Pro — ${paper.name}: breaking news, ads, analytics and 30 days of editions, ${plan.months} month${plan.months === 1 ? '' : 's'} (${fmt(start)} to ${fmt(end)})`, hsnSac: sac, quantity: 1, unit: 'plan', ratePaise: plan.amountPaise, taxablePaise: plan.amountPaise, gstRate, taxPaise: plan.gstPaise }],
                 periodFrom: fmt(start), periodTo: fmt(end), notes: `Paid online (${params.paymentId}).`, createdByAdminId: null, issuedAt: now,
             });
             await tx.update(newsArchivePlans).set({ invoiceDocumentId: doc.id }).where(eq(newsArchivePlans.id, plan.id));
@@ -410,7 +422,7 @@ export class NewsService {
         });
         if (done.applied) {
             const { HubAlerts } = await import('./hub-alerts.service');
-            void HubAlerts.send(done.paper!.businessPartnerId, 'payment_received', { title: 'Archive plan active', body: `Readers can now open ${ARCHIVE_DAYS} days of ${done.paper!.name} editions, until ${done.end!.toLocaleDateString('en-IN', { dateStyle: 'medium' })}.`, link: '/partner/news/plan', refType: 'news_plan', refId: done.plan.id });
+            void HubAlerts.send(done.paper!.businessPartnerId, 'payment_received', { title: 'Paper Pro active', body: `Breaking news, ads, analytics and ${ARCHIVE_DAYS} days of ${done.paper!.name} editions, until ${done.end!.toLocaleDateString('en-IN', { dateStyle: 'medium' })}.`, link: '/partner/news/plan', refType: 'news_plan', refId: done.plan.id });
             logger.info(`[NEWS] archive plan #${done.plan.id} paid (${done.plan.months} months) for paper #${done.plan.paperId}`);
         }
         return done.plan;
@@ -442,11 +454,13 @@ export class NewsService {
                 && (!p.planRemindedFor || p.planRemindedFor.getTime() !== p.archiveUntil.getTime())) {
                 await db.update(newsPapers).set({ planRemindedFor: p.archiveUntil }).where(eq(newsPapers.id, p.id));
                 const { HubAlerts } = await import('./hub-alerts.service');
-                await HubAlerts.send(p.businessPartnerId, 'news_plan', { title: 'Your 30-day archive ends soon', body: `On ${p.archiveUntil.toLocaleDateString('en-IN', { dateStyle: 'medium' })} readers go back to the last ${FREE_DAYS} days of ${p.name}, and older editions are removed. Renew to keep 30 days.`, link: '/partner/news/plan', refType: 'news_paper', refId: p.id });
+                await HubAlerts.send(p.businessPartnerId, 'news_plan', { title: 'Your Paper Pro plan ends soon', body: `On ${p.archiveUntil.toLocaleDateString('en-IN', { dateStyle: 'medium' })} breaking news, ads and full analytics pause, and readers go back to the last ${FREE_DAYS} days of ${p.name}. Renew to keep them.`, link: '/partner/news/plan', refType: 'news_paper', refId: p.id });
                 out.reminded++;
             }
         }
-        if (out.expired || out.reminded) logger.info(`[NEWS] tick ${JSON.stringify(out)}`);
+        const { NewsPro } = await import('./news-pro.service');
+        (out as any).trialReminders = await NewsPro.remindTrials().catch(e => { logger.warn(`[NEWS] trial reminders failed: ${e?.message}`); return 0; });
+        if (out.expired || out.reminded || (out as any).trialReminders) logger.info(`[NEWS] tick ${JSON.stringify(out)}`);
         return out;
     }
 
@@ -461,7 +475,8 @@ export class NewsService {
         for (const r of rows) {
             const [e] = await db.select({ n: sql<number>`count(*) filter (where ${newsEditions.status} = 'live')::int`, last: sql<string | null>`max(${newsEditions.editionDate})` }).from(newsEditions).where(eq(newsEditions.paperId, r.p.id));
             out.push({ id: r.p.id, name: r.p.name, language: LANGUAGES[r.p.language] ?? r.p.language, city: r.p.city, logoUrl: r.p.logoUrl, status: r.p.status, reviewNote: r.p.reviewNote, partner: r.partner, code: r.code, partnerStatus: r.bpStatus,
-                archiveUntil: r.p.archiveUntil, keepsDays: this.retentionDays(r.p), liveEditions: e?.n ?? 0, lastEdition: e?.last ?? null, ...(await this.stats(r.p.id)) });
+                archiveUntil: r.p.archiveUntil, keepsDays: this.retentionDays(r.p), liveEditions: e?.n ?? 0, lastEdition: e?.last ?? null, ...(await this.stats(r.p.id)),
+                pro: (await import('./news-pro.service')).NewsPro.state(r.p), trialStartedAt: r.p.proTrialStartedAt, alertDailyLimit: r.p.alertDailyLimit });
         }
         return out;
     }

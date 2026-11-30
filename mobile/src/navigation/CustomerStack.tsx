@@ -25,7 +25,8 @@ import { SavedAddressesScreen } from '../screens/customer/SavedAddressesScreen';
 import { MapAddressPickerScreen } from '../screens/customer/MapAddressPickerScreen';
 import { LegalScreen } from '../screens/LegalScreen';
 import { AboutScreen } from '../screens/AboutScreen';
-import { NewsScreen, NewsPaperScreen, NewsReaderScreen, NewsLinkScreen } from '../screens/news';
+import { NewsScreen, NewsPaperScreen, NewsReaderScreen, NewsLinkScreen, NewsAlertScreen } from '../screens/news';
+import { ProfileScreen } from '../screens/customer/ProfileScreen';
 import { DeleteAccountScreen } from '../screens/DeleteAccountScreen';
 import { FTTHOperatorSelectScreen } from '../screens/ftth/FTTHOperatorSelectScreen';
 import { FTTHOnboardingScreen } from '../screens/ftth/FTTHOnboardingScreen';
@@ -72,6 +73,9 @@ export function CustomerStack() {
             <Stack.Screen name="NewsPaper" component={NewsPaperScreen} />
             <Stack.Screen name="NewsReader" component={NewsReaderScreen} />
             <Stack.Screen name="NewsLink" component={NewsLinkScreen} />
+            <Stack.Screen name="NewsAlert" component={NewsAlertScreen} getId={({ params }: any) => (params?.alertId != null ? String(params.alertId) : undefined)} />
+            {/* Opened from the profile picture at the top of Home. */}
+            <Stack.Screen name="Profile" component={ProfileScreen} />
             <Stack.Screen name="DeleteAccount" component={DeleteAccountScreen} />
 
             {/* FTTH broadband */}

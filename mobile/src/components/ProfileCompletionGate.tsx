@@ -67,7 +67,7 @@ export function ProfileCompletionGate({
     const goToProfile = () => {
         // Both stacks register the profile tab under the same name, so one call
         // works for either role.
-        navigation.navigate('ProfileTab');
+        navigation.navigate('Profile');
     };
 
     return (

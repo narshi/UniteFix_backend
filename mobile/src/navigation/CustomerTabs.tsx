@@ -11,15 +11,15 @@ import React from 'react';
 import { View, StyleSheet, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Home, ClipboardList, ShoppingBag, User, Plane } from 'lucide-react-native';
+import { Home, ClipboardList, ShoppingBag, Plane, Newspaper } from 'lucide-react-native';
 import { CustomerTabParamList } from '../types/navigation.types';
 import { colors } from '../theme/colors';
 import { radii, spacing, shadows } from '../theme/spacing';
 import { TAB_BAR_HEIGHT, TAB_BAR_GAP } from '../theme/layout';
 
 import { HomeScreen } from '../screens/customer/HomeScreen';
-import { MyRequestsScreen } from '../screens/customer/MyRequestsScreen';
-import { ProfileScreen } from '../screens/customer/ProfileScreen';
+import { ActivityScreen } from '../screens/customer/ActivityScreen';
+import { NewsScreen } from '../screens/news';
 import { ShopScreen } from '../screens/shop/ShopScreen';
 import { TravelScreen } from '../screens/customer/TravelScreen';
 import { useTranslation } from 'react-i18next';
@@ -101,12 +101,12 @@ export function CustomerTabs() {
                 }}
             />
             <Tab.Screen
-                name="BookingsTab"
-                component={MyRequestsScreen}
+                name="NewsTab"
+                component={NewsScreen}
                 options={{
-                    tabBarLabel: t('tabs.my_requests', 'Bookings'),
+                    tabBarLabel: t('tabs.news', 'News'),
                     tabBarIcon: ({ color, focused }) => (
-                        <TabIcon icon={ClipboardList} color={color} focused={focused} />
+                        <TabIcon icon={Newspaper} color={color} focused={focused} />
                     ),
                 }}
             />
@@ -131,13 +131,14 @@ export function CustomerTabs() {
                     ),
                 }}
             />
+            {/* Service requests and Shop orders together. Kept as "BookingsTab" so existing links still land here. */}
             <Tab.Screen
-                name="ProfileTab"
-                component={ProfileScreen}
+                name="BookingsTab"
+                component={ActivityScreen}
                 options={{
-                    tabBarLabel: t('tabs.profile', 'Profile'),
+                    tabBarLabel: t('tabs.activity', 'Activity'),
                     tabBarIcon: ({ color, focused }) => (
-                        <TabIcon icon={User} color={color} focused={focused} />
+                        <TabIcon icon={ClipboardList} color={color} focused={focused} />
                     ),
                 }}
             />

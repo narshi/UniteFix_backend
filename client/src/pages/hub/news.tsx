@@ -5,7 +5,8 @@
  *                  and QR code to bring WhatsApp readers across
  *   Editions       upload the day's PDF — the browser makes the half-page
  *                  preview that shared links show; share each edition
- *   Archive plan   3 days are kept free; 30 days on a prepaid plan
+ *   Paper Pro      breaking news, ads, analytics and 30 days of editions:
+ *                  a free trial once, then a plan (pages in news-pro.tsx)
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -23,6 +24,7 @@ import { useHubMe, hubCan, inr, openAuthedPdf, razorpayCheckout } from "@/lib/hu
 import { HubPage, Panel, Chip, Empty, Stat, HubSelect, Thead } from "@/components/hub/ui";
 import { uploadPhoto } from "@/pages/hub/events-showcase";
 import { previewOf } from "@/lib/pdf";
+import { ProStatus } from "@/pages/hub/news-pro";
 
 type Paper = { id: number; name: string; language: string; city: string | null; frequency: string; description: string | null; logoUrl: string | null; status: string; reviewNote: string | null; archiveUntil: string | null };
 type Price = { months: number; pricePaise: number; gstPaise: number; totalPaise: number; gstRate: number; perMonthPaise: number };
@@ -30,6 +32,8 @@ type State = {
   paper: Paper | null; readiness: { ready: boolean; checks: Array<{ label: string; done: boolean }> }; stats: { followers: number; readsThisWeek: number; linkViewsThisWeek: number } | null;
   prices: Price[]; keepsDays: number; freeDays: number; archiveDays: number; archiveUntil: string | null; followUrl: string;
   languages: Array<{ value: string; label: string }>; frequencies: string[]; storage: "cloudinary" | "local" | "none"; maxMb: number;
+  pro: { active: boolean; source: "trial" | "paid" | null; trialEndsAt: string | null; paidUntil: string | null; until: string | null; trialBlock: string | null; alertLimit: number; alertsToday: number } | null;
+  proSettings: { trialDays: number; alertDailyLimit: number; prices: Record<string, number> };
 };
 type Edition = { id: number; editionDate: string; title: string; headline: string | null; pageCount: number; fileSize: number; previewUrl: string | null; publicToken: string; status: string; removedReason: string | null; reads: number; linkViews: number; publishedAt: string };
 type Plan = { id: number; months: number; amountPaise: number; gstPaise: number; startsAt: string; endsAt: string; paidAt: string; invoiceDocumentId: number | null };
@@ -120,6 +124,7 @@ export function HubNewsPaper() {
           <Stat label="Shared-link views" value={s.data.stats.linkViewsThisWeek.toLocaleString("en-IN")} hint="People who opened a link this week" />
         </div>
       )}
+      {s.data.paper?.status === "live" && <Panel><ProStatus s={s.data as any} /></Panel>}
       <Panel title="The paper">
         <div className="grid gap-4 lg:grid-cols-[220px_1fr]">
           <div>
@@ -326,8 +331,8 @@ export function HubNewsPlan() {
   const plans = useQuery<Plan[]>({ queryKey: ["/api/hub/news/plans"], queryFn: async () => (await apiRequest("GET", "/api/hub/news/plans")).data });
   const [busy, setBusy] = useState<number | null>(null);
   const best = useMemo(() => s.data ? Math.min(...s.data.prices.map(p => p.perMonthPaise)) : 0, [s.data]);
-  if (!s.data) return <HubPage title="Archive plan"><Panel><p className={muted}>Loading…</p></Panel></HubPage>;
-  if (!s.data.paper) return <HubPage title="Archive plan"><Empty icon="newspaper" title="Set up your paper first">Give it a name on <Link href="/partner/news" className={`underline ${accent}`}>Your paper</Link>.</Empty></HubPage>;
+  if (!s.data) return <HubPage title="Paper Pro"><Panel><p className={muted}>Loading…</p></Panel></HubPage>;
+  if (!s.data.paper) return <HubPage title="Paper Pro"><Empty icon="newspaper" title="Set up your paper first">Give it a name on <Link href="/partner/news" className={`underline ${accent}`}>Your paper</Link>.</Empty></HubPage>;
   const refresh = () => { qc.invalidateQueries({ queryKey: KEY }); qc.invalidateQueries({ queryKey: ["/api/hub/news/plans"] }); };
   const buy = async (months: number) => {
     setBusy(months);
@@ -336,7 +341,7 @@ export function HubNewsPlan() {
       if (r.devActivated) { toast({ title: "Plan active", description: "Test mode — no payment was taken." }); refresh(); return; }
       const paid = await razorpayCheckout({ key: r.keyId, orderId: r.orderId, amountRupees: r.amount, description: r.description, name: me?.business?.contactName ?? undefined, email: me?.business?.contactEmail ?? undefined, phone: me?.business?.contactPhone });
       await apiRequest("POST", `/api/hub/news/plans/${r.planId}/confirm`, paid);
-      toast({ title: "Payment received", description: "Your 30-day archive is on." });
+      toast({ title: "Payment received", description: "Paper Pro is on." });
       refresh();
     } catch (e) {
       if ((e as Error)?.message === "Payment cancelled.") toast({ title: "Payment cancelled" });
@@ -344,14 +349,19 @@ export function HubNewsPlan() {
     } finally { setBusy(null); }
   };
   const on = !!s.data.archiveUntil;
+  const pro = s.data.pro;
 
   return (
-    <HubPage title="Archive plan" subtitle={`Readers can open the last ${s.data.freeDays} days of your paper, free. A plan keeps ${s.data.archiveDays} days, so readers can catch up on the whole month.`}>
+    <HubPage title="Paper Pro" subtitle={`Publishing your paper is free, with the last ${s.data.freeDays} days for readers. Paper Pro adds breaking news, your own ads, full analytics and ${s.data.archiveDays} days of editions.`}>
+      <Panel><ProStatus s={s.data as any} /></Panel>
       <Panel>
-        <div className="flex flex-wrap items-center gap-3">
-          <Chip tone={on ? "good" : "muted"}>{on ? `${s.data.archiveDays}-day archive` : `${s.data.freeDays} days (free)`}</Chip>
-          <span className="text-sm text-white">{on ? <>Your archive runs until <b>{fmtDate(s.data.archiveUntil!)}</b>. Buying again adds on after that date.</> : <>Editions older than {s.data.freeDays} days are removed each day.</>}</span>
-        </div>
+        <ul className="grid gap-2 text-sm text-white sm:grid-cols-2">
+          <li>⚡ <b>Breaking news</b> — a notification to every follower, {pro?.alertLimit ?? s.data.proSettings.alertDailyLimit} a day (<Link href="/partner/news/breaking" className={`underline ${accent}`}>write one</Link>)</li>
+          <li>📣 <b>Your own ads</b> — show the ads you sell to your readers; you keep the money (<Link href="/partner/news/ads" className={`underline ${accent}`}>ads</Link>)</li>
+          <li>📊 <b>Analytics</b> — readers each day, the best hour, where followers come from (<Link href="/partner/news/analytics" className={`underline ${accent}`}>see</Link>)</li>
+          <li>🗂️ <b>{s.data.archiveDays} days of editions</b> — readers catch up on the whole month</li>
+        </ul>
+        {on && <p className={`mt-3 text-sm ${muted}`}>Your plan runs until <b className="text-white">{fmtDate(s.data.archiveUntil!)}</b>. Buying again adds on after that date.</p>}
       </Panel>
       <div className="grid gap-3 md:grid-cols-3">
         {s.data.prices.map(p => (
@@ -363,7 +373,7 @@ export function HubNewsPlan() {
               </div>
               <div><span className="text-3xl font-semibold tabular-nums text-white">₹{(p.pricePaise / 100).toLocaleString("en-IN")}</span> <span className={`text-sm ${muted}`}>+ {p.gstRate}% GST</span></div>
               <p className={`text-sm ${muted}`}>₹{(p.perMonthPaise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })} a month · you pay {inr(p.totalPaise / 100)} with GST</p>
-              <ul className="space-y-1 text-sm text-white"><li>✓ {s.data!.archiveDays} days of editions for readers</li><li>✓ GST invoice from UniteFix</li></ul>
+              <ul className="space-y-1 text-sm text-white"><li>✓ Breaking news, ads and analytics</li><li>✓ {s.data!.archiveDays} days of editions for readers</li><li>✓ GST invoice from UniteFix</li></ul>
               <div className="mt-auto pt-1">{buyer ? <Button className="w-full" onClick={() => buy(p.months)} disabled={busy !== null}>{busy === p.months ? "Opening payment…" : on ? "Add these months" : "Buy"}</Button> : <p className={`text-xs ${muted}`}>Ask your owner or manager to buy.</p>}</div>
             </div>
           </Panel>

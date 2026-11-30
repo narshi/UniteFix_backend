@@ -31,7 +31,7 @@ import {
 } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { useLanguageStore } from '../../stores/languageStore';
-import { Trash2, Info, Newspaper, ShieldAlert } from 'lucide-react-native';
+import { Trash2, Info, Newspaper, ShieldAlert, ArrowLeft } from 'lucide-react-native';
 import * as Location from 'expo-location';
 import { apiClient } from '../../api/client';
 import { useProfile, useUpdateProfile, usePublicConfig } from '../../hooks/useCustomerData';
@@ -43,8 +43,9 @@ import { Button, Input } from '../../components/ui';
 import { useScreenInsets } from '../../theme/layout';
 
 export function ProfileScreen() {
-    const { headerTop, tabContent } = useScreenInsets();
+    const { headerTop, tabContent, scrollBottom } = useScreenInsets();
     const navigation = useNavigation<any>();
+    const asScreen = navigation.canGoBack();
     const { data: profile, isLoading } = useProfile();
     const { mutate: updateProfile, isPending: saving } = useUpdateProfile();
     const { logout, user } = useAuthStore();
@@ -158,11 +159,16 @@ export function ProfileScreen() {
     return (
         <ScrollView
             style={styles.container}
-            contentContainerStyle={[styles.scrollContent, { paddingBottom: tabContent }]}
+            contentContainerStyle={[styles.scrollContent, { paddingBottom: asScreen ? scrollBottom : tabContent }]}
             showsVerticalScrollIndicator={false}
         >
             {/* Profile header */}
             <View style={[styles.profileHeader, { paddingTop: headerTop }]}>
+                {asScreen && (
+                    <TouchableOpacity onPress={() => navigation.goBack()} style={{ position: 'absolute', left: 16, top: headerTop, width: 44, height: 44, alignItems: 'center', justifyContent: 'center', zIndex: 2 }} accessibilityRole="button" accessibilityLabel="Go back">
+                        <ArrowLeft size={22} color={colors.textPrimary} />
+                    </TouchableOpacity>
+                )}
                 <View style={styles.avatarLarge}>
                     <Text style={styles.avatarLargeText}>
                         {displayName.charAt(0).toUpperCase()}
@@ -321,7 +327,7 @@ export function ProfileScreen() {
                     <ChevronRight size={18} color={colors.textSecondary} />
                 </TouchableOpacity>
 
-                <TouchableOpacity style={styles.menuItem} onPress={() => navigation.navigate('News')}>
+                <TouchableOpacity style={styles.menuItem} onPress={() => navigation.navigate('CustomerTabs', { screen: 'NewsTab' })}>
                     <View style={styles.menuLeft}>
                         <Newspaper size={20} color={colors.primary} />
                         <Text style={styles.menuLabel}>Newspapers</Text>

@@ -4026,6 +4026,12 @@ export const newsPapers = pgTable("news_papers", {
   reviewNote: text("review_note"),
   archiveUntil: timestamp("archive_until"),                     // a paid 30-day archive runs until this moment
   planRemindedFor: timestamp("plan_reminded_for"),              // the archiveUntil we last warned about
+  /** Paper Pro free trial: once per business, started by the paper from its Hub. */
+  proTrialStartedAt: timestamp("pro_trial_started_at"),
+  proTrialEndsAt: timestamp("pro_trial_ends_at"),
+  proTrialReminded: integer("pro_trial_reminded").notNull().default(0),   // days-left mark last warned at (7, 2, 0)
+  /** Breaking-news alerts a day for this paper; null = UniteFix's default. */
+  alertDailyLimit: integer("alert_daily_limit"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -4057,6 +4063,8 @@ export const newsFollows = pgTable("news_follows", {
   userId: integer("user_id").notNull().references(() => users.id, { onDelete: 'cascade' }),
   paperId: integer("paper_id").notNull().references(() => newsPapers.id, { onDelete: 'cascade' }),
   source: text("source"),                                      // app | link | qr
+  /** The reader keeps the paper's editions but not its breaking-news alerts. */
+  alertsMuted: boolean("alerts_muted").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
 }, (t) => ({ pk: primaryKey({ columns: [t.userId, t.paperId] }) }));
 
@@ -4579,3 +4587,66 @@ export const partnerFeeRules = pgTable("partner_fee_rules", {
   createdBy: integer("created_by"),
   createdAt: timestamp("created_at").defaultNow(),
 }, (t) => ({ lookupIdx: index("partner_fee_rules_lookup_idx").on(t.stream, t.businessPartnerId, t.ftthOperatorId, t.effectiveFrom) }));
+
+// ── Paper Pro: breaking news, the paper's own ads, analytics ───────────────
+
+/** A breaking-news alert: a short story pushed to the paper's followers. */
+export const newsAlerts = pgTable("news_alerts", {
+  id: serial("id").primaryKey(),
+  paperId: integer("paper_id").notNull().references(() => newsPapers.id, { onDelete: 'cascade' }),
+  headline: text("headline").notNull(),
+  body: text("body"),
+  imageUrl: text("image_url"),
+  editionId: integer("edition_id"),                              // "read today's paper" goes here when set
+  status: text("status").notNull().default('live'),              // live | removed
+  removedReason: text("removed_reason"),
+  recipients: integer("recipients").notNull().default(0),
+  opens: integer("opens").notNull().default(0),
+  reports: integer("reports").notNull().default(0),
+  createdBy: integer("created_by"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => ({ paperIdx: index("news_alerts_paper_idx").on(t.paperId, t.createdAt) }));
+export type NewsAlert = typeof newsAlerts.$inferSelect;
+
+/** A reader's report of an alert (once per reader). */
+export const newsAlertReports = pgTable("news_alert_reports", {
+  alertId: integer("alert_id").notNull().references(() => newsAlerts.id, { onDelete: 'cascade' }),
+  userId: integer("user_id").notNull(),
+  reason: text("reason"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => ({ pk: primaryKey({ columns: [t.alertId, t.userId] }) }));
+
+/** An ad the paper sold itself and shows to its readers (one per edition opened). */
+export const newsAds = pgTable("news_ads", {
+  id: serial("id").primaryKey(),
+  paperId: integer("paper_id").notNull().references(() => newsPapers.id, { onDelete: 'cascade' }),
+  title: text("title").notNull(),
+  advertiser: text("advertiser"),
+  imageUrl: text("image_url").notNull(),
+  linkUrl: text("link_url"),
+  phone: text("phone"),
+  whatsapp: text("whatsapp"),
+  startsOn: text("starts_on").notNull(),                         // YYYY-MM-DD
+  endsOn: text("ends_on").notNull(),
+  status: text("status").notNull().default('active'),            // active | paused | removed
+  removedReason: text("removed_reason"),
+  views: integer("views").notNull().default(0),
+  taps: integer("taps").notNull().default(0),
+  calls: integer("calls").notNull().default(0),
+  createdBy: integer("created_by"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (t) => ({ paperIdx: index("news_ads_paper_idx").on(t.paperId, t.status) }));
+export type NewsAd = typeof newsAds.$inferSelect;
+
+/** What readers did, for the paper's analytics: link_view | alert_open | ad_view | ad_tap | ad_call. */
+export const newsEvents = pgTable("news_events", {
+  id: serial("id").primaryKey(),
+  paperId: integer("paper_id").notNull(),
+  kind: text("kind").notNull(),
+  editionId: integer("edition_id"),
+  alertId: integer("alert_id"),
+  adId: integer("ad_id"),
+  userId: integer("user_id"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => ({ paperIdx: index("news_events_paper_idx").on(t.paperId, t.kind, t.createdAt) }));

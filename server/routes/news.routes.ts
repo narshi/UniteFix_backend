@@ -10,6 +10,10 @@
  *     POST   /api/hub/news/editions            multipart "file" (PDF) + "preview" (image) + editionDate, title, headline, pageCount
  *     DELETE /api/hub/news/editions/:id
  *     GET    /api/hub/news/plans, POST /api/hub/news/plans { months }, POST /api/hub/news/plans/:id/confirm
+ *     POST   /api/hub/news/trial               start the Paper Pro free trial (once per business)
+ *     GET    /api/hub/news/analytics?days=     Paper Pro analytics (the free numbers without Pro)
+ *     GET|POST /api/hub/news/alerts, DELETE /api/hub/news/alerts/:id   breaking news (multipart "image" optional)
+ *     GET|POST /api/hub/news/ads, PATCH|DELETE /api/hub/news/ads/:id   the paper's ads (multipart "image")
  *   App (signed in)
  *     GET    /api/news/papers?language=&q=     live papers, with follows and the latest edition
  *     GET    /api/news/feed                    the latest editions of the papers followed
@@ -17,6 +21,9 @@
  *     POST   /api/news/papers/:id/follow       { on, source }
  *     POST   /api/news/editions/:id/open       counts the read; a signed reader link
  *     GET    /api/news/e/:token                a shared link, resolved to the edition (the app's deep link)
+ *     GET    /api/news/alerts, /api/news/alerts/:id, POST /api/news/alerts/:id/report
+ *     POST   /api/news/papers/:id/alerts { muted }   mute one paper's breaking news
+ *     POST   /api/news/ads/:id/event { kind: view | tap | call }
  *   Public
  *     GET    /api/public/news/e/:token         what a shared link shows — never the PDF
  *     GET    /api/public/news/e/:token/preview the preview image (for chat previews)
@@ -26,6 +33,9 @@
  *     GET    /api/admin/hub/news/papers, /papers/:id/editions, /plans
  *     POST   /api/admin/hub/news/papers/:id/review { decision, note }
  *     POST   /api/admin/hub/news/editions/:id/takedown { reason }
+ *     GET|PUT /api/admin/hub/news/settings      Paper Pro prices, trial days, alerts a day (PUT: super admin)
+ *     PUT    /api/admin/hub/news/papers/:id/alert-limit { limit | null }
+ *     GET    /api/admin/hub/news/alerts, /ads; POST …/alerts/:id/takedown, …/ads/:id/takedown { reason }
  *   Pages
  *     /news/e/:token and /news/p/:code get their title and preview image in the
  *     HTML itself, so WhatsApp and others show them when the link is pasted.
@@ -37,7 +47,8 @@ import path from 'path';
 import multer from 'multer';
 import { z } from 'zod';
 import { authenticateHub, hubCan, hubModule, hubError, HubRequest } from '../middleware/hub-auth';
-import { authenticateAdmin, authenticateAny } from '../middleware/auth.middleware';
+import { authenticateAdmin, authenticateAny, requireSuperAdmin } from '../middleware/auth.middleware';
+import { NewsPro } from '../services/news-pro.service';
 import { HubError } from '../services/partner-hub.service';
 import { NewsService, LANGUAGES, FREQUENCIES, MAX_PDF_BYTES, FREE_DAYS, ARCHIVE_DAYS } from '../services/news.service';
 import { NewsStorage } from '../lib/news-storage';
@@ -104,6 +115,8 @@ export function registerNewsRoutes(app: Express) {
             archiveUntil: paper?.archiveUntil && paper.archiveUntil > new Date() ? paper.archiveUntil : null,
             followUrl: `/news/p/${code}`, languages: Object.entries(LANGUAGES).map(([value, label]) => ({ value, label })), frequencies: FREQUENCIES,
             storage: NewsStorage.mode(), maxMb: MAX_PDF_BYTES / 1048576,
+            pro: paper ? { ...NewsPro.state(paper), trialBlock: await NewsPro.trialBlock(paper), alertLimit: await NewsPro.alertLimit(paper), alertsToday: await NewsPro.alertsToday(paper.id) } : null,
+            proSettings: await NewsPro.settings(),
         };
     };
 
@@ -188,11 +201,86 @@ export function registerNewsRoutes(app: Express) {
         try {
             const b = parse(z.object({ razorpay_order_id: z.string(), razorpay_payment_id: z.string(), razorpay_signature: z.string() }), req.body ?? {});
             await NewsService.confirmPlan(ctxOf(req), Number(req.params.id), b);
-            res.json({ success: true, message: 'Payment received. Your 30-day archive is on.', data: await state(ctxOf(req).businessPartnerId, ctxOf(req).partnerCode) });
+            res.json({ success: true, message: 'Payment received. Paper Pro is on.', data: await state(ctxOf(req).businessPartnerId, ctxOf(req).partnerCode) });
         } catch (e) { hubError(e, res, next); }
     });
 
+    // ── Hub: Paper Pro ──
+    app.post('/api/hub/news/trial', active, mod, hubCan('settings:manage'), async (req, res, next) => {
+        try {
+            const r = await NewsPro.startTrial(ctxOf(req));
+            res.json({ success: true, message: `Paper Pro is on for ${r.days} days, free: breaking news, ads, analytics and 30 days of editions.`, data: await state(ctxOf(req).businessPartnerId, ctxOf(req).partnerCode) });
+        } catch (e) { hubError(e, res, next); }
+    });
+    app.get('/api/hub/news/analytics', active, mod, hubCan('ops:view'), async (req, res, next) => {
+        try { res.json({ success: true, data: await NewsPro.analytics(ctxOf(req).businessPartnerId, Number(req.query.days) || 30) }); } catch (e) { hubError(e, res, next); }
+    });
+    app.get('/api/hub/news/alerts', active, mod, hubCan('ops:view'), async (req, res, next) => {
+        try { res.json({ success: true, data: await NewsPro.hubAlerts(ctxOf(req).businessPartnerId) }); } catch (e) { hubError(e, res, next); }
+    });
+    app.post('/api/hub/news/alerts', active, mod, hubCan('ops:manage'), photoUpload.single('image'), async (req, res, next) => {
+        try {
+            const b = parse(z.object({ headline: z.string().max(200), body: z.string().max(2000).nullish(), editionId: z.coerce.number().int().positive().nullish() }), req.body ?? {});
+            const p = await NewsService.requirePaper(ctxOf(req).businessPartnerId);
+            await NewsPro.requirePro(p, 'Breaking news');
+            const image = req.file ? (await uploadPhotoFrom(req, `news/${ctxOf(req).partnerCode}/alerts`, 1600)).url : null;
+            const a = await NewsPro.postAlert(ctxOf(req), { headline: b.headline, body: b.body ?? null, imageUrl: image, editionId: b.editionId ?? null });
+            res.status(201).json({ success: true, message: a.recipients ? `Sent to ${a.recipients.toLocaleString('en-IN')} follower${a.recipients === 1 ? '' : 's'}. ${a.left} left today.` : `Posted. Nobody follows your paper with alerts on yet. ${a.left} left today.`, data: a });
+        } catch (e) { hubError(e, res, next); }
+    });
+    app.delete('/api/hub/news/alerts/:id', active, mod, hubCan('ops:manage'), async (req, res, next) => {
+        try { await NewsPro.removeAlert(ctxOf(req), Number(req.params.id)); res.json({ success: true, message: 'Removed from the app. Notifications already delivered stay on phones.' }); } catch (e) { hubError(e, res, next); }
+    });
+    app.get('/api/hub/news/ads', active, mod, hubCan('ops:view'), async (req, res, next) => {
+        try { res.json({ success: true, data: await NewsPro.hubAds(ctxOf(req).businessPartnerId) }); } catch (e) { hubError(e, res, next); }
+    });
+    const adBody = z.object({
+        title: z.string().max(120).optional(), advertiser: z.string().max(120).nullish(), linkUrl: z.string().max(500).nullish(),
+        phone: z.string().max(20).nullish(), whatsapp: z.string().max(20).nullish(), startsOn: z.string().optional(), endsOn: z.string().optional(),
+        status: z.enum(['active', 'paused']).optional(),
+    });
+    const saveAd = (create: boolean) => async (req: any, res: any, next: any) => {
+        try {
+            const b = parse(adBody, req.body ?? {});
+            const p = await NewsService.requirePaper(ctxOf(req).businessPartnerId);
+            await NewsPro.requirePro(p, 'Ads');
+            const image = req.file ? (await uploadPhotoFrom(req, `news/${ctxOf(req).partnerCode}/ads`, 1600)).url : undefined;
+            const ad = await NewsPro.saveAd(ctxOf(req), create ? null : Number(req.params.id), { ...b, imageUrl: image });
+            res.status(create ? 201 : 200).json({ success: true, message: create ? 'Ad saved. Readers see it from its start date.' : 'Ad updated.', data: ad });
+        } catch (e) { hubError(e, res, next); }
+    };
+    app.post('/api/hub/news/ads', active, mod, hubCan('ops:manage'), photoUpload.single('image'), saveAd(true));
+    app.patch('/api/hub/news/ads/:id', active, mod, hubCan('ops:manage'), photoUpload.single('image'), saveAd(false));
+    app.delete('/api/hub/news/ads/:id', active, mod, hubCan('ops:manage'), async (req, res, next) => {
+        try { await NewsPro.removeAd(ctxOf(req), Number(req.params.id)); res.json({ success: true, message: 'Ad removed.' }); } catch (e) { hubError(e, res, next); }
+    });
+
     // ── App ──
+    app.get('/api/news/alerts', authenticateAny, async (req, res, next) => {
+        try { res.json({ success: true, data: await NewsPro.recentAlerts({ userId: me(req) }) }); } catch (e) { hubError(e, res, next); }
+    });
+    app.get('/api/news/alerts/:id', authenticateAny, async (req, res, next) => {
+        try { res.json({ success: true, data: await NewsPro.openAlert(me(req), Number(req.params.id)) }); } catch (e) { hubError(e, res, next); }
+    });
+    app.post('/api/news/alerts/:id/report', authenticateAny, async (req, res, next) => {
+        try {
+            const r = await NewsPro.reportAlert(me(req), Number(req.params.id), typeof req.body?.reason === 'string' ? req.body.reason : null);
+            res.json({ success: true, message: r.already ? 'You have already reported this.' : 'Thanks. UniteFix will look at it.', data: r });
+        } catch (e) { hubError(e, res, next); }
+    });
+    app.post('/api/news/papers/:id/alerts', authenticateAny, async (req, res, next) => {
+        try {
+            const r = await NewsPro.setMuted(me(req), Number(req.params.id), req.body?.muted === true);
+            res.json({ success: true, message: r.alertsMuted ? 'Breaking news from this paper is off. You still get each new edition.' : 'Breaking news from this paper is on.', data: r });
+        } catch (e) { hubError(e, res, next); }
+    });
+    app.post('/api/news/ads/:id/event', authenticateAny, async (req, res, next) => {
+        try {
+            const kind = ['view', 'tap', 'call'].includes(req.body?.kind) ? req.body.kind : null;
+            if (!kind) throw new HubError('kind is view, tap or call', 'BAD_INPUT');
+            res.json({ success: true, data: await NewsPro.adEvent(me(req), Number(req.params.id), kind) });
+        } catch (e) { hubError(e, res, next); }
+    });
     app.get('/api/news/papers', authenticateAny, async (req, res, next) => {
         try {
             const papers = await NewsService.papers(me(req), { language: req.query.language ? String(req.query.language) : undefined, q: req.query.q ? String(req.query.q).slice(0, 60) : undefined });
@@ -272,6 +360,36 @@ export function registerNewsRoutes(app: Express) {
     app.get('/api/admin/hub/news/papers/:id/editions', authenticateAdmin, async (req, res, next) => {
         try { res.json({ success: true, data: await NewsService.adminEditions(Number(req.params.id)) }); } catch (e) { hubError(e, res, next); }
     });
+    app.get('/api/admin/hub/news/settings', authenticateAdmin, async (_req, res, next) => {
+        try { res.json({ success: true, data: await NewsPro.settings() }); } catch (e) { hubError(e, res, next); }
+    });
+    app.put('/api/admin/hub/news/settings', authenticateAdmin, requireSuperAdmin, async (req, res, next) => {
+        try {
+            const b = parse(z.object({ trialDays: z.number().int().optional(), alertDailyLimit: z.number().int().optional(), prices: z.object({ '1': z.number().optional(), '3': z.number().optional(), '6': z.number().optional() }).partial().optional() }), req.body ?? {});
+            const s = await NewsPro.saveSettings(adminId(req), b);
+            const { recordAudit } = await import('../lib/audit');
+            await recordAudit({ entityType: 'business_partner', entityId: 0, action: 'news_pro_settings_changed', changedBy: adminId(req), metadata: b as any });
+            res.json({ success: true, message: 'Saved. New prices apply to plans bought from now on.', data: s });
+        } catch (e) { hubError(e, res, next); }
+    });
+    app.put('/api/admin/hub/news/papers/:id/alert-limit', authenticateAdmin, async (req, res, next) => {
+        try {
+            const v = req.body?.limit;
+            const p = await NewsPro.setPaperAlertLimit(Number(req.params.id), v === null || v === '' || v === undefined ? null : Number(v));
+            res.json({ success: true, message: p.alertDailyLimit == null ? 'This paper uses the default limit.' : `${p.name}: ${p.alertDailyLimit} alert${p.alertDailyLimit === 1 ? '' : 's'} a day.` });
+        } catch (e) { hubError(e, res, next); }
+    });
+    app.get('/api/admin/hub/news/alerts', authenticateAdmin, async (_req, res, next) => {
+        try { res.json({ success: true, data: (await NewsPro.adminAlerts()).map(r => ({ ...r.a, paper: r.paper })) }); } catch (e) { hubError(e, res, next); }
+    });
+    app.get('/api/admin/hub/news/ads', authenticateAdmin, async (_req, res, next) => {
+        try { res.json({ success: true, data: (await NewsPro.adminAds()).map(r => ({ ...r.a, paper: r.paper })) }); } catch (e) { hubError(e, res, next); }
+    });
+    for (const kind of ['alert', 'ad'] as const) {
+        app.post(`/api/admin/hub/news/${kind}s/:id/takedown`, authenticateAdmin, async (req, res, next) => {
+            try { await NewsPro.takedown(adminId(req), kind, Number(req.params.id), String(req.body?.reason ?? '')); res.json({ success: true, message: 'Taken down. The paper is told why.' }); } catch (e) { hubError(e, res, next); }
+        });
+    }
     app.get('/api/admin/hub/news/plans', authenticateAdmin, async (_req, res, next) => {
         try { res.json({ success: true, data: await NewsService.adminPlans() }); } catch (e) { hubError(e, res, next); }
     });

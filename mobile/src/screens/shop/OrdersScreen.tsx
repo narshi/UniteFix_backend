@@ -24,15 +24,16 @@ export const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
     cancelled: { bg: colors.errorLight, fg: colors.errorDark }, returned: { bg: colors.warningLight, fg: colors.warningDark },
 };
 
-export function OrdersScreen({ navigation }: Props) {
-    const { scrollBottom } = useScreenInsets();
+/** `embedded`: shown inside the Activity tab, which has the title. */
+export function OrdersScreen({ navigation, embedded }: Props & { embedded?: boolean }) {
+    const { scrollBottom, tabContent } = useScreenInsets();
     const [tab, setTab] = useState<'open' | 'done'>('open');
     const q = useStoreOrders(tab);
     const items = useMemo(() => q.data?.pages.flatMap(p => p.items) ?? [], [q.data]);
 
     return (
         <View style={styles.screen}>
-            <ScreenHeader title="My orders" onBack={() => navigation.goBack()} />
+            {!embedded && <ScreenHeader title="My orders" onBack={() => navigation.goBack()} />}
             <View style={styles.tabs}>
                 {(['open', 'done'] as const).map(t => (
                     <TouchableOpacity key={t} style={[styles.tab, tab === t && styles.tabOn]} onPress={() => setTab(t)} accessibilityRole="tab" accessibilityState={{ selected: tab === t }}>
@@ -43,7 +44,7 @@ export function OrdersScreen({ navigation }: Props) {
             <FlatList
                 data={items}
                 keyExtractor={o => String(o.id)}
-                contentContainerStyle={{ padding: spacing.base, gap: spacing.md, paddingBottom: scrollBottom }}
+                contentContainerStyle={{ padding: spacing.base, gap: spacing.md, paddingBottom: embedded ? tabContent : scrollBottom }}
                 renderItem={({ item }) => <Row o={item} onPress={() => navigation.navigate('OrderDetail', { id: item.id })} />}
                 onEndReachedThreshold={0.4}
                 onEndReached={() => { if (q.hasNextPage && !q.isFetchingNextPage) q.fetchNextPage(); }}

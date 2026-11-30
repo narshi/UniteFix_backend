@@ -7,7 +7,7 @@
  * sideways scroll; saves screenshots; removes everything.
  *
  *   1. npm run build
- *   2. NODE_ENV=production NEWS_STORAGE=local PORT=3056 CLIENT_URL=http://127.0.0.1:3056 CLOUDINARY_CLOUD_NAME= CLOUDINARY_API_KEY= CLOUDINARY_API_SECRET= SMTP_HOST= SMTP_USER= MSG91_API_KEY= TWILIO_SID= RAZORPAY_KEY_ID= RAZORPAY_KEY_SECRET= node dist/index.js
+ *   2. NODE_ENV=production NEWS_STORAGE=local PORT=3056 CLIENT_URL=http://127.0.0.1:3056 PUBLIC_APP_URL=http://127.0.0.1:3056 CLOUDINARY_CLOUD_NAME= CLOUDINARY_API_KEY= CLOUDINARY_API_SECRET= SMTP_HOST= SMTP_USER= MSG91_API_KEY= TWILIO_SID= RAZORPAY_KEY_ID= RAZORPAY_KEY_SECRET= node dist/index.js
  *   3. UI_BASE=http://127.0.0.1:3056 UI_OUT=../ui-shots/news npx tsx scripts/ui-check-news.ts
  */
 import { chromium, type Page } from 'playwright';
@@ -131,7 +131,8 @@ async function main() {
     await hub.goto(`${BASE}/partner/news/plan`, { waitUntil: 'networkidle' });
     await hub.waitForTimeout(500);
     const planText = await hub.locator('body').innerText();
-    if (!/₹129/.test(planText) || !/₹249/.test(planText) || !/₹399/.test(planText)) errors.push('hub plan: prices missing');
+    if (!/Paper Pro/.test(planText) || !/₹499/.test(planText) || !/₹1,299/.test(planText) || !/₹2,399/.test(planText)) errors.push('hub plan: Paper Pro prices missing');
+    if (!/Start 30-day free trial/.test(planText)) errors.push('hub plan: no free-trial button for a live paper');
     await hub.screenshot({ path: `${OUT}/hub-plan.png`, fullPage: true });
     await hub.setViewportSize({ width: 390, height: 844 });
     for (const p of ['/partner/news', '/partner/news/editions', '/partner/news/plan']) {
@@ -176,6 +177,21 @@ async function main() {
     const reader = await rctx.newPage();
     watch(reader, 'reader');
     await reader.goto(`${BASE}${op.body?.data?.url}`, { waitUntil: 'networkidle' });
+    // The paper opens as a book: pages are pictures that turn.
+    try {
+        await reader.waitForFunction(() => { const i = document.querySelector('img[alt="Page 1"]') as HTMLImageElement | null; return !!i && i.complete && i.naturalWidth > 200; }, null, { timeout: 60_000 });
+    } catch { errors.push('reader (book): page 1 was not drawn'); }
+    await reader.waitForTimeout(800);
+    await reader.screenshot({ path: `${OUT}/reader-book.png` });
+    await reader.getByRole('button', { name: 'Next page' }).click();
+    await reader.waitForTimeout(350);
+    await reader.screenshot({ path: `${OUT}/reader-book-turning.png` });
+    await reader.waitForTimeout(1200);
+    await reader.screenshot({ path: `${OUT}/reader-book-page2.png` });
+    if (!/Page 2 of 6/.test(await reader.locator('body').innerText())) errors.push('reader (book): did not turn to page 2');
+    if (await reader.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) errors.push('reader (book): scrolls sideways');
+    // The long view with zoom is one tap away.
+    await reader.getByRole('button', { name: 'Scroll & zoom' }).click();
     try {
         await reader.waitForFunction(() => {
             const c = document.querySelector('canvas[aria-label="Page 1"]') as HTMLCanvasElement | null;
