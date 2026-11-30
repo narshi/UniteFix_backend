@@ -3,8 +3,8 @@
  * 
  * Features:
  * - Floating pill-style tab bar with shadow
- * - Active indicator dot
- * - Animated icon scaling
+ * - Each tab has its own colour; the chosen one rises as a glossy 3D bubble
+ *   (TabIcon3D), its label in the same colour
  */
 
 import React from 'react';
@@ -16,6 +16,13 @@ import { CustomerTabParamList } from '../types/navigation.types';
 import { colors } from '../theme/colors';
 import { radii, spacing, shadows } from '../theme/spacing';
 import { TAB_BAR_HEIGHT, TAB_BAR_GAP } from '../theme/layout';
+import { TabIcon3D, TAB_ACCENTS, type TabAccent } from '../components/navigation/TabIcon3D';
+
+/** A tab's icon and label colour. */
+const tabLook = (id: string, icon: any, accent: TabAccent) => ({
+    tabBarActiveTintColor: accent.dark,
+    tabBarIcon: ({ focused }: { focused: boolean }) => <TabIcon3D id={id} icon={icon} accent={accent} focused={focused} />,
+});
 
 import { HomeScreen } from '../screens/customer/HomeScreen';
 import { ActivityScreen } from '../screens/customer/ActivityScreen';
@@ -25,31 +32,6 @@ import { TravelScreen } from '../screens/customer/TravelScreen';
 import { useTranslation } from 'react-i18next';
 
 const Tab = createBottomTabNavigator<CustomerTabParamList>();
-
-function TabIcon({ icon: Icon, color, focused }: { icon: any; color: string; focused: boolean }) {
-    return (
-        <View style={[tabIconStyles.wrap, focused && tabIconStyles.active]}>
-            <Icon size={focused ? 22 : 20} color={color} strokeWidth={focused ? 2.5 : 2} />
-            {focused && <View style={tabIconStyles.dot} />}
-        </View>
-    );
-}
-
-const tabIconStyles = StyleSheet.create({
-    wrap: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingTop: 4,
-    },
-    active: {},
-    dot: {
-        width: 4,
-        height: 4,
-        borderRadius: 2,
-        backgroundColor: colors.primary,
-        marginTop: 3,
-    },
-});
 
 export function CustomerTabs() {
     const insets = useSafeAreaInsets();
@@ -64,7 +46,7 @@ export function CustomerTabs() {
                 headerShown: false,
                 tabBarHideOnKeyboard: true,
                 tabBarActiveTintColor: colors.primary,
-                tabBarInactiveTintColor: colors.textDisabled,
+                tabBarInactiveTintColor: colors.textSecondary,
                 tabBarStyle: {
                     position: 'absolute',
                     bottom: tabBarBottom,
@@ -81,13 +63,14 @@ export function CustomerTabs() {
                 },
                 tabBarLabelStyle: {
                     fontSize: 10,
-                    fontWeight: '600',
+                    fontWeight: '700',
                     letterSpacing: 0.3,
-                    marginBottom: Platform.OS === 'ios' ? 0 : 8,
+                    marginBottom: Platform.OS === 'ios' ? 0 : 6,
                 },
                 tabBarItemStyle: {
-                    paddingTop: 6,
+                    paddingTop: 4,
                 },
+                tabBarIconStyle: { width: 40, height: 40 },
             }}
         >
             <Tab.Screen
@@ -95,9 +78,7 @@ export function CustomerTabs() {
                 component={HomeScreen}
                 options={{
                     tabBarLabel: t('tabs.home', 'Home'),
-                    tabBarIcon: ({ color, focused }) => (
-                        <TabIcon icon={Home} color={color} focused={focused} />
-                    ),
+                    ...tabLook('HomeTab', Home, TAB_ACCENTS.indigo),
                 }}
             />
             <Tab.Screen
@@ -105,9 +86,7 @@ export function CustomerTabs() {
                 component={NewsScreen}
                 options={{
                     tabBarLabel: t('tabs.news', 'News'),
-                    tabBarIcon: ({ color, focused }) => (
-                        <TabIcon icon={Newspaper} color={color} focused={focused} />
-                    ),
+                    ...tabLook('NewsTab', Newspaper, TAB_ACCENTS.rose),
                 }}
             />
             {/* Travel: plan a trip, a travel manager calls with a quotation. Celebrations open from Home. */}
@@ -116,9 +95,7 @@ export function CustomerTabs() {
                 component={TravelScreen}
                 options={{
                     tabBarLabel: t('tabs.travel', 'Travel'),
-                    tabBarIcon: ({ color, focused }) => (
-                        <TabIcon icon={Plane} color={color} focused={focused} />
-                    ),
+                    ...tabLook('TravelTab', Plane, TAB_ACCENTS.sky),
                 }}
             />
             <Tab.Screen
@@ -126,9 +103,7 @@ export function CustomerTabs() {
                 component={ShopScreen}
                 options={{
                     tabBarLabel: t('tabs.shop', 'Shop'),
-                    tabBarIcon: ({ color, focused }) => (
-                        <TabIcon icon={ShoppingBag} color={color} focused={focused} />
-                    ),
+                    ...tabLook('ShopTab', ShoppingBag, TAB_ACCENTS.amber),
                 }}
             />
             {/* Service requests and Shop orders together. Kept as "BookingsTab" so existing links still land here. */}
@@ -137,9 +112,7 @@ export function CustomerTabs() {
                 component={ActivityScreen}
                 options={{
                     tabBarLabel: t('tabs.activity', 'Activity'),
-                    tabBarIcon: ({ color, focused }) => (
-                        <TabIcon icon={ClipboardList} color={color} focused={focused} />
-                    ),
+                    ...tabLook('BookingsTab', ClipboardList, TAB_ACCENTS.emerald),
                 }}
             />
         </Tab.Navigator>

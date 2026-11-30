@@ -7,6 +7,12 @@ import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Inbox, Clock, Wallet, User } from 'lucide-react-native';
+import { TabIcon3D, TAB_ACCENTS, type TabAccent } from '../components/navigation/TabIcon3D';
+
+const tabLook = (id: string, icon: any, accent: TabAccent) => ({
+    tabBarActiveTintColor: accent.dark,
+    tabBarIcon: ({ focused }: { focused: boolean }) => <TabIcon3D id={id} icon={icon} accent={accent} focused={focused} />,
+});
 import { PartnerTabParamList } from '../types/navigation.types';
 import { colors } from '../theme/colors';
 
@@ -33,7 +39,7 @@ export function PartnerTabs() {
                 headerShown: false,
                 tabBarHideOnKeyboard: true,
                 tabBarActiveTintColor: colors.primary,
-                tabBarInactiveTintColor: colors.textDisabled,
+                tabBarInactiveTintColor: colors.textSecondary,
                 tabBarStyle: {
                     position: 'absolute',
                     bottom: tabBarBottom,
@@ -52,11 +58,12 @@ export function PartnerTabs() {
                     fontSize: 10,
                     fontWeight: '600',
                     letterSpacing: 0.3,
-                    marginBottom: Platform.OS === 'ios' ? 0 : 8,
+                    marginBottom: Platform.OS === 'ios' ? 0 : 6,
                 },
                 tabBarItemStyle: {
-                    paddingTop: 6,
+                    paddingTop: 4,
                 },
+                tabBarIconStyle: { width: 40, height: 40 },
             }}
         >
             <Tab.Screen
@@ -64,7 +71,7 @@ export function PartnerTabs() {
                 component={IncomingServicesScreen}
                 options={{
                     tabBarLabel: t('tabs.incoming', 'Incoming'),
-                    tabBarIcon: ({ color, size }) => <Inbox size={size} color={color} />,
+                    ...tabLook('IncomingTab', Inbox, TAB_ACCENTS.indigo),
                 }}
             />
             <Tab.Screen
@@ -72,7 +79,7 @@ export function PartnerTabs() {
                 component={PastServicesScreen}
                 options={{
                     tabBarLabel: t('tabs.history', 'History'),
-                    tabBarIcon: ({ color, size }) => <Clock size={size} color={color} />,
+                    ...tabLook('HistoryTab', Clock, TAB_ACCENTS.sky),
                 }}
             />
             {/* The "Start" tab rendered a 🚧 placeholder in production. Starting a
@@ -83,7 +90,7 @@ export function PartnerTabs() {
                 component={WalletScreen}
                 options={{
                     tabBarLabel: t('tabs.wallet', 'Wallet'),
-                    tabBarIcon: ({ color, size }) => <Wallet size={size} color={color} />,
+                    ...tabLook('WalletTab', Wallet, TAB_ACCENTS.emerald),
                 }}
             />
             <Tab.Screen
@@ -91,7 +98,7 @@ export function PartnerTabs() {
                 component={PartnerProfileScreen}
                 options={{
                     tabBarLabel: t('tabs.profile', 'Profile'),
-                    tabBarIcon: ({ color, size }) => <User size={size} color={color} />,
+                    ...tabLook('ProfileTab', User, TAB_ACCENTS.violet),
                 }}
             />
         </Tab.Navigator>
