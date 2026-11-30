@@ -2474,7 +2474,9 @@ export function registerFtthRoutes(app: Express) {
                 .where(and(eq(ftthPlans.operatorId, operatorId), eq(ftthPlans.isActive, true), isNull(ftthPlans.deletedAt)))
                 .orderBy(asc(ftthPlans.speedMbps), asc(ftthPlans.durationMonths));
 
-            const convenienceFeePaise = await convenienceFeeFor(operatorId);
+            // Partner earnings: a percentage fee depends on each plan's amount, so it is worked out per plan below.
+            const { PartnerFees } = await import('../services/partner-fees.service');
+            const feeRate = await PartnerFees.resolve('ftth_convenience', { ftthOperatorId: operatorId });
 
             // Every add-on for every plan in one query rather than one per plan —
             // the recharge screen renders the whole speed × duration matrix, and
@@ -2542,9 +2544,9 @@ export function registerFtthRoutes(app: Express) {
                             : (legacyDesc.get(a.id) ?? null),
                     })),
                     mandatoryAddonsTotal: paiseToRupees(mandatoryPaise),
-                    convenienceFee: paiseToRupees(convenienceFeePaise),
+                    convenienceFee: paiseToRupees(PartnerFees.amount(feeRate.rule, p.listPricePaise - p.discountPaise + mandatoryPaise)),
                     payable: paiseToRupees(
-                        p.listPricePaise - p.discountPaise + mandatoryPaise + convenienceFeePaise,
+                        p.listPricePaise - p.discountPaise + mandatoryPaise + PartnerFees.amount(feeRate.rule, p.listPricePaise - p.discountPaise + mandatoryPaise),
                     ),
                 });
                 bySpeed.set(p.speedMbps, list);
@@ -3211,15 +3213,6 @@ function addonView(a: typeof ftthPlanAddons.$inferSelect) {
         sortOrder: a.sortOrder,
         isActive: a.isActive,
     };
-}
-
-async function convenienceFeeFor(operatorId: number): Promise<number> {
-    const [op] = await db.select({ fee: ftthOperators.convenienceFeePaise })
-        .from(ftthOperators).where(eq(ftthOperators.id, operatorId)).limit(1);
-    if (op?.fee !== null && op?.fee !== undefined) return op.fee;
-    return parseInt(
-        (await configService.get<string>('FTTH_CONFIG.DEFAULT_CONVENIENCE_FEE_PAISE')) || '1000', 10,
-    );
 }
 
 async function PaymentTrackingServiceRecord(

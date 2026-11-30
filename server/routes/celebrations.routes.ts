@@ -121,7 +121,7 @@ export function registerCelebrationsRoutes(app: Express) {
     const venueState = async (bpId: number, code: string) => {
         const [profile, spaces, listing, readiness] = await Promise.all([VenueService.profile(bpId), VenueService.spaces(bpId), ListingService.get(bpId, 'venue'), VenueService.readiness(bpId)]);
         return {
-            profile, pageUrl: `/halls/${code}`, listing: ListingService.view(listing, 'venue'), readiness, commissionPercent: await ListingService.commissionPercent(bpId, 'venue'),
+            profile, pageUrl: `/halls/${code}`, listing: ListingService.view(listing, 'venue'), readiness, commissionPercent: await ListingService.commissionPercent(bpId, 'venue'), commissionText: await ListingService.commissionText(bpId, 'venue'),
             spaces: spaces.map(s => ({
                 id: s.id, name: s.name, kind: s.kind, description: s.description, seated: s.seated, floating: s.floating, areaSqft: s.areaSqft, photos: s.photos ?? [], videoUrl: s.videoUrl,
                 features: s.features ?? [], included: s.included, sac: s.sac, gstRate: Number(s.gstRate), isActive: s.isActive, offered: VenueService.offered(s), from: VenueService.fromPrice(s),
@@ -372,7 +372,7 @@ export function registerCelebrationsRoutes(app: Express) {
     app.get('/api/hub/events/listing', active, events, hubCan('ops:view'), async (req, res, next) => {
         try {
             const bpId = ctxOf(req).businessPartnerId;
-            res.json({ success: true, data: { listing: ListingService.view(await ListingService.get(bpId, 'events'), 'events'), readiness: await CelebrationsSearch.eventsReadiness(bpId), commissionPercent: await ListingService.commissionPercent(bpId, 'events') } });
+            res.json({ success: true, data: { listing: ListingService.view(await ListingService.get(bpId, 'events'), 'events'), readiness: await CelebrationsSearch.eventsReadiness(bpId), commissionPercent: await ListingService.commissionPercent(bpId, 'events'), commissionText: await ListingService.commissionText(bpId, 'events') } });
         } catch (e) { hubError(e, res, next); }
     });
     app.post('/api/hub/events/listing/submit', active, events, hubCan('settings:manage'), async (req, res, next) => {

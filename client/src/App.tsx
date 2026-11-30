@@ -48,6 +48,7 @@ import PartnerSettlementsPage from "@/pages/admin/partner-settlements";
 import PartnerTerritoriesPage from "@/pages/admin/partner-territories";
 import MarketplacePage from "@/pages/admin/marketplace";
 import StoreOrdersPage from "@/pages/admin/store-orders";
+import PartnerEarningsPage from "@/pages/admin/partner-earnings";
 import ConsignmentPage from "@/pages/admin/consignment";
 import GoLivePage from "@/pages/admin/go-live";
 import CelebrationsAdminPage from "@/pages/admin/celebrations";
@@ -333,6 +334,7 @@ function Router() {
           <Route path="/admin/spare-parts"><Gate capability="inventory:view" component={SparePartsPage} /></Route>
           <Route path="/admin/parts-access"><Gate capability="inventory:view" component={PartsAccessPage} /></Route>
           <Route path="/admin/business-partners"><Gate capability="partners:view" component={BusinessPartnersPage} /></Route>
+          <Route path="/admin/partner-earnings"><Gate capability="partners:view" component={PartnerEarningsPage} /></Route>
           <Route path="/admin/partner-settlements"><Gate capability="partners:view" component={PartnerSettlementsPage} /></Route>
           <Route path="/admin/partner-territories"><Gate capability="partners:view" component={PartnerTerritoriesPage} /></Route>
           <Route path="/admin/marketplace"><Gate capability="partners:view" component={MarketplacePage} /></Route>

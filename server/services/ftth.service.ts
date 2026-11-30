@@ -224,23 +224,8 @@ export class FtthService {
         operatorId: number,
         selectedAddonIds: number[] = [],
     ): Promise<RechargeQuote> {
-        const [operator] = await db
-            .select({ convenienceFeePaise: ftthOperators.convenienceFeePaise })
-            .from(ftthOperators)
-            .where(eq(ftthOperators.id, operatorId))
-            .limit(1);
-
-        // Per-operator term wins; platform default is only a fallback.
-        const defaultFee = parseInt(
-            (await configService.get<string>('FTTH_CONFIG.DEFAULT_CONVENIENCE_FEE_PAISE')) || '1000', 10,
-        );
-        const convenienceFeePaise = operator?.convenienceFeePaise ?? defaultFee;
-
         const gstPercent = parseFloat(
             (await configService.get<string>('BUSINESS_CONFIG.GST_PERCENTAGE')) || '18',
-        );
-        const gstOnConvenienceFeePaise = Math.round(
-            convenienceFeePaise * gstPercent / (100 + gstPercent),
         );
 
         // Priced from the database, never from the request. The client says which
@@ -271,6 +256,14 @@ export class FtthService {
         const addonsTotalPaise = addons.reduce((sum, a) => sum + a.amountPaise, 0);
 
         const operatorPayablePaise = plan.listPricePaise - plan.discountPaise + addonsTotalPaise;
+        // The fee from Partner earnings: the operator's own rate, the one on the
+        // operator's page, or the rate for all operators. Frozen on the recharge.
+        const { PartnerFees } = await import('./partner-fees.service');
+        const feeRate = await PartnerFees.resolve('ftth_convenience', { ftthOperatorId: operatorId });
+        const convenienceFeePaise = PartnerFees.amount(feeRate.rule, operatorPayablePaise);
+        const gstOnConvenienceFeePaise = Math.round(
+            convenienceFeePaise * gstPercent / (100 + gstPercent),
+        );
         const totalPaise = operatorPayablePaise + convenienceFeePaise;
 
         return {
@@ -653,9 +646,8 @@ export class FtthService {
     }) {
         const { leadId, operatorId, ispConnectionId, adminUserId } = params;
 
-        const defaultLeadFee = parseInt(
-            (await configService.get<string>('FTTH_CONFIG.DEFAULT_LEAD_FEE_PAISE')) || '40000', 10,
-        );
+        const { PartnerFees } = await import('./partner-fees.service');
+        const leadRate = await PartnerFees.resolve('ftth_lead', { ftthOperatorId: operatorId });
 
         return withTransaction(async (tx) => {
             const [lead] = await tx.select().from(ftthLeads)
@@ -664,9 +656,8 @@ export class FtthService {
             if (!lead) throw new Error('Lead not found');
             if (lead.status === 'converted') throw new Error('This lead is already converted');
 
-            const [operator] = await tx.select({ leadFeePaise: ftthOperators.leadFeePaise })
-                .from(ftthOperators).where(eq(ftthOperators.id, operatorId)).limit(1);
-            const leadFeePaise = operator?.leadFeePaise ?? defaultLeadFee;
+            // From Partner earnings (own rate, operator page, or the rate for all).
+            const leadFeePaise = PartnerFees.amount(leadRate.rule, 0);
 
             // A customer may already hold a connection with this operator — the
             // unique index would reject a second one, so reuse it.

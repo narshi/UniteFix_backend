@@ -3458,6 +3458,8 @@ export const eventBookings = pgTable("event_bookings", {
   depositNote: text("deposit_note"),
   cancellationPolicy: jsonb("cancellation_policy"),       // the terms when booked: [{ daysBefore, refundPercent }]
   commissionPercent: decimal("commission_percent", { precision: 5, scale: 2 }),
+  /** The full rate frozen at booking (percent with a floor or cap, or a fixed amount); null = commissionPercent only. */
+  commissionRule: jsonb("commission_rule"),
   commissionPaise: integer("commission_paise"),
   commissionGstPaise: integer("commission_gst_paise"),
   commissionChargedAt: timestamp("commission_charged_at"),
@@ -4550,3 +4552,30 @@ export const indiaPostPincodes = pgTable("india_post_pincodes", {
   offices: jsonb("offices"),
   fetchedAt: timestamp("fetched_at").defaultNow(),
 });
+
+// ── Partner earnings: what UniteFix takes from each kind of partner ────────
+
+/**
+ * One rate, for one revenue stream, from a date. Rows are never edited: a
+ * change is a new row, so the history is the table. The rate in force is the
+ * newest row whose effective_from has passed. Scope: all partners (both ids
+ * null), one business partner, or one broadband operator (FTTH operators that
+ * are not linked to a business partner). kind 'inherit' ends an own rate.
+ * Streams: ftth_convenience, ftth_lead, field_service, store_commission,
+ * store_collection, venue, portfolio, events (see partner-fees.service.ts).
+ */
+export const partnerFeeRules = pgTable("partner_fee_rules", {
+  id: serial("id").primaryKey(),
+  stream: text("stream").notNull(),
+  businessPartnerId: integer("business_partner_id").references(() => businessPartners.id),
+  ftthOperatorId: integer("ftth_operator_id"),
+  kind: text("kind").notNull(),                                     // percent | fixed | inherit
+  percent: decimal("percent", { precision: 6, scale: 3 }),
+  fixedPaise: integer("fixed_paise"),
+  minPaise: integer("min_paise"),
+  maxPaise: integer("max_paise"),
+  effectiveFrom: timestamp("effective_from").notNull(),
+  note: text("note"),
+  createdBy: integer("created_by"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => ({ lookupIdx: index("partner_fee_rules_lookup_idx").on(t.stream, t.businessPartnerId, t.ftthOperatorId, t.effectiveFrom) }));

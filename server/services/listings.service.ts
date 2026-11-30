@@ -133,10 +133,17 @@ export class ListingService {
     }
 
     /** The rate for a new booking: the listing's own, else the default for its kind. */
+    /** The percentage for a new booking, from Partner earnings (0 when the rate is a fixed amount: see commissionText). */
     static async commissionPercent(bpId: number, kind: ListingKind) {
-        const l = await this.get(bpId, kind);
-        if (l?.commissionPercent != null) return Number(l.commissionPercent);
-        return (await this.defaultCommissions())[kind];
+        const { PartnerFees } = await import('./partner-fees.service');
+        const r = await PartnerFees.resolve(kind, { businessPartnerId: bpId });
+        return r.rule.kind === 'percent' ? Number(r.rule.percent ?? 0) : 0;
+    }
+
+    /** The rate in words, as the partner sees it ("5% of the booking value", "₹2,000 per booking"). */
+    static async commissionText(bpId: number, kind: ListingKind) {
+        const { PartnerFees } = await import('./partner-fees.service');
+        return PartnerFees.describe((await PartnerFees.resolve(kind, { businessPartnerId: bpId })).rule, kind);
     }
 
     // ── reviews ────────────────────────────────────────────────────────────

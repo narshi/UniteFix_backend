@@ -267,6 +267,7 @@ export class MarketplaceService {
         });
     }
 
+    /** Kept for older callers; new orders take the rate from Partner earnings (PartnerFees). */
     static async commissionRate(categoryId: number | null, tier: string) {
         const [c] = categoryId ? await db.select().from(marketplaceCommission).where(eq(marketplaceCommission.productCategoryId, categoryId)).limit(1) : [];
         const base = c ? Number(c.percent) : Number(await configService.get<number>('BUSINESS_CONFIG.MARKETPLACE_COMMISSION_PERCENT', 10));
@@ -357,17 +358,21 @@ export class MarketplaceService {
                     const [bp] = await tx.select().from(businessPartners).where(eq(businessPartners.id, sid)).limit(1);
                     items = [];
                     let commission = 0;
+                    // Rates from Partner earnings: the seller's own, the category's, or the rate for all sellers.
+                    const { PartnerFees } = await import('./partner-fees.service');
                     for (const l of mine) {
-                        const rate = await this.commissionRate(l.categoryId ?? null, bp?.sellerTier ?? 'new');
-                        const com = Math.max(rate.minPaise * l.quantity, Math.round(l.taxablePaise * rate.percent / 100));
+                        const rate = await PartnerFees.resolve('store_commission', { businessPartnerId: sid, categoryId: l.categoryId ?? null, sellerTier: bp?.sellerTier ?? 'new' });
+                        const com = PartnerFees.amount(rate.rule, l.taxablePaise, Math.max(1, l.quantity));
                         commission += com;
                         items.push({ ...l, commissionPaise: com });
                     }
+                    const collection = await PartnerFees.resolve('store_collection', { businessPartnerId: sid });
+                    const collectionPaise = PartnerFees.amount(collection.rule, taxable + gst);
                     values = {
                         code: `SO-${c.id}-${sid}`, sellerPartnerId: sid,
                         commissionPaise: commission, commissionGstPaise: Math.round(commission * 0.18),
                         tcsPaise: Math.round(taxable * tcsPct / 100), tdsPaise: Math.round(taxable * tdsPct / 100),
-                        ...this.gatewayFee(taxable + gst, fees),
+                        gatewayFeePaise: collectionPaise, gatewayFeeGstPaise: Math.round(collectionPaise * fees.gstPercent / 100),
                     };
                 }
                 const [so] = await tx.insert(sellerOrders).values({

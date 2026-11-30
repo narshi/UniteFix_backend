@@ -1936,6 +1936,27 @@ const BLOCKS: Array<[string, string]> = [
       ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
       ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMP;
     `],
+    // Partner earnings: one place for what UniteFix takes from each kind of partner.
+    // New table and one new column; no existing rate or row is changed.
+    ['partners: fee rules', `
+      CREATE TABLE IF NOT EXISTS partner_fee_rules (
+        id SERIAL PRIMARY KEY,
+        stream TEXT NOT NULL,
+        business_partner_id INTEGER REFERENCES business_partners(id),
+        ftth_operator_id INTEGER,
+        kind TEXT NOT NULL,
+        percent NUMERIC(6,3),
+        fixed_paise INTEGER,
+        min_paise INTEGER,
+        max_paise INTEGER,
+        effective_from TIMESTAMP NOT NULL,
+        note TEXT,
+        created_by INTEGER,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS partner_fee_rules_lookup_idx ON partner_fee_rules(stream, business_partner_id, ftth_operator_id, effective_from);
+      ALTER TABLE event_bookings ADD COLUMN IF NOT EXISTS commission_rule JSONB;
+    `],
 ];
 
 export async function runHubMigrations(client: PoolClient): Promise<void> {

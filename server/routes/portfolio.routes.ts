@@ -59,7 +59,7 @@ export function registerPortfolioRoutes(app: Express) {
     const state = async (bpId: number, code: string) => {
         const [profile, albums, listing, readiness] = await Promise.all([PortfolioService.profile(bpId), PortfolioService.albums(bpId), ListingService.get(bpId, 'portfolio'), PortfolioService.readiness(bpId)]);
         const clips = (await PortfolioService.media(bpId)).filter(m => m.kind === 'video').map(m => PortfolioService.mediaView(m));
-        return { profile, albums: albums.map(a => PortfolioService.albumView(a)), clips, listing: ListingService.view(listing, 'portfolio'), readiness, pageUrl: `/photographers/${code}`, commissionPercent: await ListingService.commissionPercent(bpId, 'portfolio') };
+        return { profile, albums: albums.map(a => PortfolioService.albumView(a)), clips, listing: ListingService.view(listing, 'portfolio'), readiness, pageUrl: `/photographers/${code}`, commissionPercent: await ListingService.commissionPercent(bpId, 'portfolio'), commissionText: await ListingService.commissionText(bpId, 'portfolio') };
     };
 
     app.get('/api/hub/portfolio', active, mod, hubCan('ops:view'), async (req, res, next) => {

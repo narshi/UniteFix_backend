@@ -64,6 +64,7 @@ export const navGroups: NavGroup[] = [
       { name: "Manual Bill", href: "/admin/manual-bill", icon: "receipt_long", capability: "billing:view" },
       { name: "Withdrawals", href: "/admin/withdrawals", icon: "account_balance", capability: "withdrawals:view" },
       { name: "Partner Settlements", href: "/admin/partner-settlements", icon: "payments", capability: "partners:view" },
+      { name: "Partner Earnings", href: "/admin/partner-earnings", icon: "percent", capability: "partners:view" },
     ],
   },
   {

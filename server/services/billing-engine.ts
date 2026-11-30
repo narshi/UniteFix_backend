@@ -155,6 +155,20 @@ function clampPercent(x: number): number {
 
 // ─── Engine ─────────────────────────────────────────────────────────
 
+/**
+ * The UniteFix fee % on service bookings: the rate for all bookings in Partner
+ * earnings (it can be scheduled), else the Settings value. Returned as text, like
+ * the config value it replaces.
+ */
+async function serviceFeePercent(): Promise<string | undefined> {
+  try {
+    const { PartnerFees } = await import('./partner-fees.service');
+    const r = await PartnerFees.defaultRate('field_service');
+    if (r.source === 'default' && r.rule.kind === 'percent') return String(r.rule.percent);
+  } catch { /* the Settings value below */ }
+  return configService.get<string>('BUSINESS_CONFIG.UNITEFIX_FEE_PERCENT');
+}
+
 export class BillingEngine {
 
   /**
@@ -213,7 +227,7 @@ export class BillingEngine {
 
   static async createBookingSnapshot(opts: { bookingFee?: number } = {}): Promise<PricingSnapshot> {
     const bookingFeeStr = opts.bookingFee !== undefined ? String(opts.bookingFee) : await configService.get<string>('BUSINESS_CONFIG.BASE_SERVICE_FEE');
-    const feePercentStr = await configService.get<string>('BUSINESS_CONFIG.UNITEFIX_FEE_PERCENT');
+    const feePercentStr = await serviceFeePercent();
     const gstPercentStr = await configService.get<string>('BUSINESS_CONFIG.GST_PERCENTAGE');
     const discountStr = await configService.get<string>('BUSINESS_CONFIG.DISCOUNT_PERCENT');
     const discountLabelStr = await configService.get<string>('BUSINESS_CONFIG.DISCOUNT_LABEL');
@@ -280,7 +294,7 @@ export class BillingEngine {
   static async createCatalogSnapshot(basePrice: number, opts: { bookingFee?: number; platformFeePercent?: number } = {}): Promise<PricingSnapshot> {
     // The category's fee when the caller resolved one; the platform default otherwise.
     const bookingFeeStr = opts.bookingFee !== undefined ? String(opts.bookingFee) : await configService.get<string>('BUSINESS_CONFIG.BASE_SERVICE_FEE');
-    const feePercentStr = await configService.get<string>('BUSINESS_CONFIG.UNITEFIX_FEE_PERCENT');
+    const feePercentStr = await serviceFeePercent();
     const gstPercentStr = await configService.get<string>('BUSINESS_CONFIG.GST_PERCENTAGE');
     const discountStr = await configService.get<string>('BUSINESS_CONFIG.DISCOUNT_PERCENT');
 

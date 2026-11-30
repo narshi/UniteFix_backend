@@ -285,7 +285,9 @@ export class AdminServiceManager {
         const leavesPartner = !!service.dispatchPartnerId && !(technician as any).managedByPartnerId;
         let partnerFree: Record<string, unknown> = {};
         if (leavesPartner) {
-            const snap = { ...((service.pricingSnapshot as any) ?? {}) };
+            // Back to the split the booking was made with (a partner's own fee no longer applies).
+            const { PartnerFees } = await import("./partner-fees.service");
+            const snap = await PartnerFees.splitForPartner(service.pricingSnapshot, null);
             delete snap.payeeType; delete snap.payeePartnerId; delete snap.servicedBy;
             partnerFree = { dispatchPartnerId: null, dispatchMode: null, slaAssignBy: null, pricingSnapshot: snap };
         }

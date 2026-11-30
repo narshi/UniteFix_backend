@@ -44,8 +44,8 @@ const muted = "text-[hsl(215,20%,62%)]";
 const useVenue = () => useQuery<VenueState>({ queryKey: ["/api/hub/venue"], queryFn: async () => (await apiRequest("GET", "/api/hub/venue")).data });
 const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
-export function ListingBanner({ listing, readiness, onSubmit, pageUrl, previewUrl, commission, busy }: {
-  listing: Listing; readiness: { ready: boolean; checks: Array<{ label: string; done: boolean }> }; onSubmit: () => void; pageUrl: string; previewUrl: string; commission: number; busy?: boolean;
+export function ListingBanner({ listing, readiness, onSubmit, pageUrl, previewUrl, commission, commissionText, busy }: {
+  listing: Listing; readiness: { ready: boolean; checks: Array<{ label: string; done: boolean }> }; onSubmit: () => void; pageUrl: string; previewUrl: string; commission: number; commissionText?: string | null; busy?: boolean;
 }) {
   const tone = listing.status === "live" ? "good" : listing.status === "submitted" ? "info" : listing.status === "draft" ? "muted" : "warn";
   const label = { draft: "Not submitted", submitted: "With UniteFix for review", live: "Live in Celebrations", changes_requested: "Changes requested", paused: "Paused by UniteFix" }[listing.status];
@@ -54,7 +54,7 @@ export function ListingBanner({ listing, readiness, onSubmit, pageUrl, previewUr
     <Panel>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center gap-2"><Chip tone={tone}>{label}</Chip>{listing.featured && <Chip tone="info">Featured</Chip>}<span className={`text-xs ${muted}`}>Commission {commission}% on bookings that come through UniteFix</span></div>
+          <div className="flex flex-wrap items-center gap-2"><Chip tone={tone}>{label}</Chip>{listing.featured && <Chip tone="info">Featured</Chip>}<span className={`text-xs ${muted}`}>Commission {commissionText ?? `${commission}%`} on bookings that come through UniteFix</span></div>
           {listing.reviewNote && listing.status !== "live" && <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-sm text-amber-200">UniteFix: “{listing.reviewNote}”</p>}
           {listing.status === "live"
             ? <div className="flex flex-wrap items-center gap-2 text-sm"><code className="break-all rounded bg-white/5 px-2 py-1 text-white">{full}</code><Button size="sm" variant="outline" onClick={() => navigator.clipboard?.writeText(full).catch(() => null)}>Copy link</Button></div>
@@ -108,7 +108,7 @@ export function HubVenuePage() {
   return (
     <HubPage title="Hall page & policies" subtitle="Your page in UniteFix Celebrations — what clients see, and the terms every booking follows. Spaces and their rents are on Spaces & rates; add-ons (catering per plate, décor, generator) come from Events → Packages."
       actions={manage ? <Button onClick={save} disabled={!dirty || busy}>{dirty ? "Save changes" : "Saved"}</Button> : undefined}>
-      <ListingBanner listing={v.data.listing} readiness={v.data.readiness} onSubmit={submit} busy={busy} pageUrl={v.data.pageUrl} previewUrl={`/halls/${me?.partnerCode}?preview=1`} commission={v.data.commissionPercent} />
+      <ListingBanner listing={v.data.listing} readiness={v.data.readiness} onSubmit={submit} busy={busy} pageUrl={v.data.pageUrl} previewUrl={`/halls/${me?.partnerCode}?preview=1`} commission={v.data.commissionPercent} commissionText={(v.data as any).commissionText} />
 
       <Panel title="Cover and introduction">
         <div className="grid gap-4 lg:grid-cols-[300px_1fr]">

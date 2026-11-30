@@ -522,12 +522,15 @@ export class VenueService {
             ? [{ label: 'Full payment to confirm', percent: 100, dueDate: istToday() }]
             : [{ label: `Advance (${p.advancePercent}%) to confirm`, percent: p.advancePercent, dueDate: istToday() }, { label: 'Balance before the event', percent: 100 - p.advancePercent, dueDate: due }];
         const { booking } = await PartnerEventsService.confirmBooking(ctx as any, q.id, { title: `${e.eventType} — ${sel.space ?? 'hall'}`, eventDate: e.eventDate!, venue: sel.space ?? null, guests: e.guests, milestones: plan });
-        const listingPct = e.source !== 'hub' ? await ListingService.commissionPercent(ctx.businessPartnerId, 'venue') : null;
+        // The rate from Partner earnings (the hall's own, its listing's, or the rate for all halls), frozen on the booking.
+        const { PartnerFees } = await import('./partner-fees.service');
+        const hallRate = e.source !== 'hub' ? await PartnerFees.resolve('venue', { businessPartnerId: ctx.businessPartnerId }) : null;
+        const listingPct = hallRate ? (hallRate.rule.kind === 'percent' ? Number(hallRate.rule.percent ?? 0) : null) : null;
         await db.transaction(async (tx) => {
             await tx.update(eventBookings).set({
                 kind: 'hall', origin: e.source, spaceId: sel.spaceId ?? null, slot: sel.slot ?? null, status: 'pending', holdExpiresAt: holdUntil,
                 depositPaise: Math.round(p.depositRupees * 100), depositStatus: p.depositRupees > 0 ? 'due' : 'none', cancellationPolicy: p.cancellation as any,
-                commissionPercent: listingPct != null ? String(listingPct) : null, updatedAt: new Date(),
+                commissionPercent: listingPct != null ? String(listingPct) : null, commissionRule: hallRate ? (hallRate.rule as any) : null, updatedAt: new Date(),
             }).where(eq(eventBookings.id, booking.id));
             await BookingCalendar.attach(tx, e.id, booking.id, holdUntil);
         });

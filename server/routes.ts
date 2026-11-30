@@ -85,6 +85,7 @@ import { registerHubConsultingRoutes } from "./routes/hub-consulting.routes";
 import { registerHubEventsRoutes } from "./routes/hub-events.routes";
 import { registerHubStoreRoutes } from "./routes/hub-store.routes";
 import { registerStoreRoutes } from "./routes/store.routes";
+import { registerPartnerEarningsRoutes } from "./routes/partner-earnings.routes";
 import { registerPartnerPlatformRoutes } from "./routes/partner-platform.routes";
 import { registerHubTravelRoutes } from "./routes/hub-travel.routes";
 import { registerHubAlertsRoutes } from "./routes/hub-alerts.routes";
@@ -3440,6 +3441,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerHubEventsRoutes(app); // Partner Hub: events — enquiries, quotations, bookings, advances, vendors; public + app channel
   registerHubTravelRoutes(app); // Travel partners in the Hub: fleet, price requests, assignments; staff link and check fleets
   registerPartnerPlatformRoutes(app); // Partners: identity checks (Cashfree + by hand), payout settings, requests, pay now
+  registerPartnerEarningsRoutes(app); // Partner earnings: what UniteFix takes from each kind of partner, for all and per partner
   registerStoreRoutes(app); // Store: catalogue, cart, stock holds, checkout, my orders; staff fulfil UniteFix's own orders
   registerHubStoreRoutes(app); // Partner Hub: selling products — listings, split orders, settlement, reviews (/api/store for customers)
   registerHubAlertsRoutes(app); // Partner Hub: alert feed (bell) and alert preferences

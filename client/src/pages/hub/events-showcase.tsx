@@ -102,7 +102,7 @@ export function HubEventShowcase() {
       {listing.data && (
         <div>
           <p className="mb-2 text-sm text-[hsl(215,20%,65%)]">Your page works as a link you share. To also appear in <b className="text-white">UniteFix Celebrations</b> search — next to halls and photographers — UniteFix checks it first.</p>
-          <ListingBanner listing={listing.data.listing} readiness={listing.data.readiness} onSubmit={submitListing} pageUrl={sc.data?.pageUrl ?? ""} previewUrl={sc.data?.pageUrl ?? "#"} commission={listing.data.commissionPercent} />
+          <ListingBanner listing={listing.data.listing} readiness={listing.data.readiness} onSubmit={submitListing} pageUrl={sc.data?.pageUrl ?? ""} previewUrl={sc.data?.pageUrl ?? "#"} commission={listing.data.commissionPercent} commissionText={(listing.data as any).commissionText} />
         </div>
       )}
       {c && (

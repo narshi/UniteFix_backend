@@ -70,7 +70,7 @@ export function HubPortfolioPage() {
   return (
     <HubPage title="Portfolio page" subtitle="Your page in UniteFix Celebrations. Albums carry your work; star your best shots there to feature them on the front. Packages and extras come from Events → Packages."
       actions={manage ? <Button onClick={save} disabled={!draft || busy}>{draft ? "Save changes" : "Saved"}</Button> : undefined}>
-      <ListingBanner listing={s.data.listing} readiness={s.data.readiness} onSubmit={submit} busy={busy} pageUrl={s.data.pageUrl} previewUrl={`/photographers/${me?.partnerCode}?preview=1`} commission={s.data.commissionPercent} />
+      <ListingBanner listing={s.data.listing} readiness={s.data.readiness} onSubmit={submit} busy={busy} pageUrl={s.data.pageUrl} previewUrl={`/photographers/${me?.partnerCode}?preview=1`} commission={s.data.commissionPercent} commissionText={(s.data as any).commissionText} />
       <Panel title="Cover">
         <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
           <div>

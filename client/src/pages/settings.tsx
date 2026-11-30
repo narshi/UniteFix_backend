@@ -232,10 +232,11 @@ export default function SettingsPage() {
                     id="platformFeePercent"
                     type="number"
                     value={settings.platformFeePercent}
-                    onChange={(e) => setSettings(prev => ({ ...prev, platformFeePercent: parseInt(e.target.value) || 0 }))}
+                    readOnly
+                    title="Set in Partner earnings"
                     className="bg-[rgba(255,255,255,0.03)] border-[rgba(255,255,255,0.08)] text-white focus:bg-[rgba(255,255,255,0.05)] focus:ring-[hsla(217,91%,60%,0.3)] transition-all"
                   />
-                  <p className="text-xs text-[hsl(215,20%,55%)] mt-1">Config: UNITEFIX_FEE_PERCENT</p>
+                  <p className="text-xs text-[hsl(215,20%,55%)] mt-1">Changed in <a href="/admin/partner-earnings" className="underline">Partner earnings</a> (Service job fee), where changes are kept and can be scheduled.</p>
                 </div>
                 <div>
                   <Label htmlFor="discountPercent" className="text-[hsl(215,20%,75%)]">Service Discount (%)</Label>

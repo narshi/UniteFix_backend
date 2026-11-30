@@ -321,8 +321,10 @@ export class CallBookingService {
         const snap: any = sr.pricingSnapshot ?? {};
         let snapshot: any;
         if (Number(snap.unitPrice) > 0) {
-            snapshot = await BillingEngine.createCatalogSnapshotForQuantity(Number(snap.unitPrice), sr.quantity ?? 1, { bookingFee: 0, ...(snap.platformFeePercent != null ? { platformFeePercent: Number(snap.platformFeePercent) } : {}) });
+            snapshot = await BillingEngine.createCatalogSnapshotForQuantity(Number(snap.unitPrice), sr.quantity ?? 1, { bookingFee: 0, ...((snap.feeSplitBefore?.platformFeePercent ?? snap.platformFeePercent) != null ? { platformFeePercent: Number(snap.feeSplitBefore?.platformFeePercent ?? snap.platformFeePercent) } : {}) });
             for (const k of ['payeeType', 'payeePartnerId', 'servicedBy', 'nationalUnitPrice']) if (snap[k] !== undefined) snapshot[k] = snap[k];
+            // Still with a partner that has its own service fee: split at that fee again.
+            if (snap.payeePartnerId) { const { PartnerFees } = await import('./partner-fees.service'); snapshot = { ...(await PartnerFees.splitForPartner(snapshot, Number(snap.payeePartnerId))), payeeType: snapshot.payeeType, payeePartnerId: snapshot.payeePartnerId, servicedBy: snapshot.servicedBy }; }
         } else {
             snapshot = await BillingEngine.createBookingSnapshot({ bookingFee: 0 });
         }

@@ -59,8 +59,10 @@ export class CelebrationBookings {
         const [e] = await db.select().from(eventEnquiries).where(eq(eventEnquiries.id, enquiryId)).limit(1);
         if (!e) return;
         const kind = e.kind ?? 'event';
-        const pct = e.source !== 'hub' ? await ListingService.commissionPercent(e.businessPartnerId, listingKindOf(kind)) : null;
-        await db.update(eventBookings).set({ kind, origin: e.source, commissionPercent: pct != null ? String(pct) : null, updatedAt: new Date() }).where(eq(eventBookings.id, bookingId));
+        const { PartnerFees } = await import('./partner-fees.service');
+        const rate = e.source !== 'hub' ? await PartnerFees.resolve(listingKindOf(kind), { businessPartnerId: e.businessPartnerId }) : null;
+        const pct = rate ? (rate.rule.kind === 'percent' ? Number(rate.rule.percent ?? 0) : null) : null;
+        await db.update(eventBookings).set({ kind, origin: e.source, commissionPercent: pct != null ? String(pct) : null, commissionRule: rate ? (rate.rule as any) : null, updatedAt: new Date() }).where(eq(eventBookings.id, bookingId));
         // Photography and events: the client pays from their page (halls get theirs in VenueService.bookRequest).
         if (kind !== 'hall') await this.ensurePayLinks(bookingId);
         if (kind === 'shoot') {
@@ -143,10 +145,15 @@ export class CelebrationBookings {
 
     /** Idempotent: one commission per booking, ever. */
     static async chargeCommission(b: EventBooking, basePaise: number, why: 'completed' | 'cancelled') {
-        const pct = b.commissionPercent != null ? Number(b.commissionPercent) : 0;
-        if (b.origin === 'hub' || !(pct > 0) || b.commissionChargedAt || basePaise <= 0) return null;
+        // The rate frozen at booking: a full rule (percent with floor/cap, or fixed) or, on older bookings, a percentage.
+        const { PartnerFees, STREAM_META } = await import('./partner-fees.service');
+        const rule: any = (b as any).commissionRule ?? (b.commissionPercent != null ? { kind: 'percent', percent: Number(b.commissionPercent) } : null);
+        const pct = rule?.kind === 'percent' ? Number(rule.percent ?? 0) : 0;
+        if (b.origin === 'hub' || !rule || b.commissionChargedAt || basePaise <= 0) return null;
         const gstRate = parseFloat((await configService.get<string>('BUSINESS_CONFIG.GST_PERCENTAGE')) || '18');
-        const fee = Math.round(basePaise * pct / 100);
+        const fee = PartnerFees.amount(rule, basePaise);
+        const rateText = rule.kind === 'fixed' ? `₹${(rule.fixedPaise ?? 0) / 100}` : `${pct}%`;
+        void STREAM_META;
         const gst = Math.round(fee * gstRate / 100);
         if (fee <= 0) return null;
         return db.transaction(async (tx) => {
@@ -156,8 +163,8 @@ export class CelebrationBookings {
             const label = b.kind === 'hall' ? 'Hall booking' : b.kind === 'shoot' ? 'Photography booking' : 'Event booking';
             await BusinessPartnerService.appendLedger(tx as any, {
                 businessPartnerId: b.businessPartnerId, entryType: 'booking_commission', amountPaise: fee + gst,
-                description: `${label} commission ${pct}% + GST — ${b.title} on ${b.eventDate}${why === 'cancelled' ? ` (cancelled; on ${rs(basePaise)} kept)` : ''}`,
-                metadata: { bookingId: b.id, basePaise, percent: pct, why },
+                description: `${label} commission ${rateText} + GST — ${b.title} on ${b.eventDate}${why === 'cancelled' ? ` (cancelled; on ${rs(basePaise)} kept)` : ''}`,
+                metadata: { bookingId: b.id, basePaise, percent: pct, rule, why },
             });
             return u;
         });

@@ -69,6 +69,7 @@ const RULES: Rule[] = [
 
     // --- Growth -----------------------------------------------------------
     { test: /^\/business-partners(\/|$)/, area: 'partners' },
+    { test: /^\/partner-earnings(\/|$)/, area: 'partners' },
     { test: /^\/hub(\/|$)/, area: 'partners' },
     { test: /^\/b2b-orders(\/|$)/, area: 'orders' },
     { test: /^\/ftth(\/|$)/, area: 'ftth' },

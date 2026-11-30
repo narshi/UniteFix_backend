@@ -523,7 +523,9 @@ export class PartnerFieldService {
         const [bp] = await db.select().from(businessPartners).where(eq(businessPartners.id, bpId)).limit(1);
         const hours = Number(await configService.get<number>(sr.urgency === 'urgent' ? 'BUSINESS_CONFIG.PARTNER_ASSIGN_SLA_URGENT_HOURS' : 'BUSINESS_CONFIG.PARTNER_ASSIGN_SLA_HOURS', sr.urgency === 'urgent' ? 1 : 2));
         const slaAssignBy = addWorkingTime(new Date(), hours * 60, await this.calendar(bpId, bp));
-        const snapshot = { ...((sr.pricingSnapshot as any) ?? {}), payeeType: 'partner', payeePartnerId: bpId, servicedBy: bp.displayName };
+        // A partner with an own service fee (Partner earnings): the job is split again at that fee; the customer's price does not change.
+        const { PartnerFees } = await import('./partner-fees.service');
+        const snapshot = { ...(await PartnerFees.splitForPartner(sr.pricingSnapshot, bpId)), payeeType: 'partner', payeePartnerId: bpId, servicedBy: bp.displayName };
         const [updated] = await db.update(serviceRequests).set({
             dispatchPartnerId: bpId, dispatchMode: byCustomer ? 'customer' : 'staff', slaAssignBy, escalatedAt: null, escalationReason: null,
             pricingSnapshot: snapshot as any, updatedAt: new Date(),
@@ -560,7 +562,9 @@ export class PartnerFieldService {
         if (!sr) throw new HubError('Booking not found.', 'NOT_FOUND', 404);
         if (!sr.dispatchPartnerId) throw new HubError('This booking is not with a partner.', 'BAD_STATE', 409);
         if (sr.providerId || sr.status !== 'created') throw new HubError('The partner has already put a technician on it. Reassign it from Service Requests instead.', 'BAD_STATE', 409);
-        const snapshot = { ...((sr.pricingSnapshot as any) ?? {}) };
+        // Back with UniteFix: the split the booking was made with.
+        const { PartnerFees } = await import('./partner-fees.service');
+        const snapshot = await PartnerFees.splitForPartner(sr.pricingSnapshot, null);
         delete snapshot.payeeType; delete snapshot.payeePartnerId; delete snapshot.servicedBy;
         await db.update(serviceRequests).set({ dispatchPartnerId: null, dispatchMode: null, slaAssignBy: null, escalatedAt: null, escalationReason: null, pricingSnapshot: snapshot as any, updatedAt: new Date() } as any)
             .where(eq(serviceRequests.id, serviceRequestId));
