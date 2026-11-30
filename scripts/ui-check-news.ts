@@ -181,6 +181,20 @@ async function main() {
     try {
         await reader.waitForFunction(() => { const i = document.querySelector('img[alt="Page 1"]') as HTMLImageElement | null; return !!i && i.complete && i.naturalWidth > 200; }, null, { timeout: 60_000 });
     } catch { errors.push('reader (book): page 1 was not drawn'); }
+    // How smooth a page turn is on a mid-range phone: CPU slowed 4×, three turns
+    // and back; stalls, and the frames while a page is actually turning.
+    const measureTurns = async (label: string) => {
+        const cdp = await rctx.newCDPSession(reader);
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+        await reader.evaluate(`(() => { const w = window; w.__perfStop = false; w.__perf = { longTasks: 0, blocked: 0, gaps: [] }; try { new PerformanceObserver(l => { for (const e of l.getEntries()) { w.__perf.longTasks++; w.__perf.blocked += Math.max(0, e.duration - 50); } }).observe({ type: 'longtask', buffered: false }); } catch (e) {} let last = performance.now(); const tick = t => { if (document.querySelector('[data-turning="1"]')) w.__perf.gaps.push(t - last); last = t; if (!w.__perfStop) requestAnimationFrame(tick); }; requestAnimationFrame(tick); })()`);
+        for (let i = 0; i < 3; i++) { await reader.getByRole('button', { name: 'Next page' }).click(); await reader.waitForTimeout(900); }
+        for (let i = 0; i < 3; i++) { await reader.getByRole('button', { name: 'Previous page' }).click(); await reader.waitForTimeout(900); }
+        const perf = await reader.evaluate(`(() => { const w = window; w.__perfStop = true; const g = w.__perf.gaps; return { longTasks: w.__perf.longTasks, blockedMs: Math.round(w.__perf.blocked), worstFrameMs: Math.round(Math.max(0, ...g)), jankyFrames: g.filter(x => x > 50).length, turnFrames: g.length }; })()`);
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+        await cdp.detach();
+        console.log(`reader page turns, ${label} (CPU ×4): ${JSON.stringify(perf)}`);
+    };
+    await measureTurns('while the other pages are still drawing');
     await reader.waitForTimeout(800);
     await reader.screenshot({ path: `${OUT}/reader-book.png` });
     await reader.getByRole('button', { name: 'Next page' }).click();
@@ -189,6 +203,7 @@ async function main() {
     await reader.waitForTimeout(1200);
     await reader.screenshot({ path: `${OUT}/reader-book-page2.png` });
     if (!/Page 2 of 6/.test(await reader.locator('body').innerText())) errors.push('reader (book): did not turn to page 2');
+    await measureTurns('after every page is drawn');
     if (await reader.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) errors.push('reader (book): scrolls sideways');
     // The long view with zoom is one tap away.
     await reader.getByRole('button', { name: 'Scroll & zoom' }).click();

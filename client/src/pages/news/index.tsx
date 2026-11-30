@@ -244,7 +244,9 @@ function ReaderPage({ id }: { id: string }) {
  * The paper as a book: each page turns with a paper curl (swipe, tap the edge,
  * or the arrows). One page at a time on a phone held upright, two side by
  * side on a wide screen. Pages are drawn to pictures starting from the one
- * open, then its neighbours, then the rest.
+ * open, then its neighbours, then the rest — never while a page is turning
+ * (drawing competes with the animation), and each picture is decoded before
+ * it is shown, so nothing pops in mid-turn.
  */
 function BookView({ doc, startPage, onPage, modeButton, showPage }: { doc: any; startPage: number; onPage: (n: number) => void; modeButton: ReactNode; showPage: boolean }) {
   const host = useRef<HTMLDivElement>(null);
@@ -268,7 +270,8 @@ function BookView({ doc, startPage, onPage, modeButton, showPage }: { doc: any; 
         d.style.cssText = "background:#fff;overflow:hidden;";
         const img = document.createElement("img");
         img.alt = `Page ${i}`; img.draggable = false;
-        img.style.cssText = "width:100%;height:100%;object-fit:contain;display:block;opacity:0;transition:opacity .25s";
+        img.decoding = "async";
+        img.style.cssText = "width:100%;height:100%;object-fit:contain;display:block;visibility:hidden;backface-visibility:hidden";
         const ph = document.createElement("span");
         ph.textContent = `Page ${i}`;
         ph.style.cssText = "position:absolute;inset:0;display:grid;place-items:center;color:#94a3b8;font:14px system-ui";
@@ -281,32 +284,47 @@ function BookView({ doc, startPage, onPage, modeButton, showPage }: { doc: any; 
       if (gone) return;
       const pf = new PageFlip(book, {
         width: Math.round(pw), height: Math.round(ph), size: "stretch", minWidth: 200, maxWidth: 2400, minHeight: 280, maxHeight: 3600,
-        usePortrait: true, showCover: false, drawShadow: true, maxShadowOpacity: 0.45, flippingTime: 700, mobileScrollSupport: false,
-        autoSize: true, showPageCorners: true, startPage: Math.max(0, Math.min(doc.numPages, startPage) - 1), swipeDistance: 20,
+        usePortrait: true, showCover: false, drawShadow: true, maxShadowOpacity: 0.3, flippingTime: 650, mobileScrollSupport: false,
+        autoSize: true, showPageCorners: false, startPage: Math.max(0, Math.min(doc.numPages, startPage) - 1), swipeDistance: 20,
       });
       pf.loadFromHTML(pages);
+      // While a page is being dragged or turning, background drawing waits.
+      let turning = false;
+      pf.on("changeState", (e) => { turning = e.data !== "read"; el.dataset.turning = turning ? "1" : "0"; });
       pf.on("flip", (e) => { const n = Number(e.data) + 1; setCurrent(n); onPage(n); });
       flip.current = pf; setReady(true);
       const start = Math.max(1, Math.min(doc.numPages, startPage));
       const order = [start, start + 1, start - 1, start + 2, ...Array.from({ length: doc.numPages }, (_, i) => i + 1)]
         .filter((n, i, a) => n >= 1 && n <= doc.numPages && a.indexOf(n) === i);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      for (const n of order) {
+      const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+      const idle = () => new Promise<void>(r => { const ric = (window as any).requestIdleCallback; if (ric) ric(() => r(), { timeout: 400 }); else setTimeout(r, 60); });
+      const calm = async () => { while (turning && !gone) await sleep(120); await idle(); };
+      for (let i = 0; i < order.length; i++) {
+        const n = order[i];
         if (gone) return;
+        if (i > 0) await calm();
         try {
           const p = await doc.getPage(n);
           const base = p.getViewport({ scale: 1 });
-          const vp = p.getViewport({ scale: Math.min(2400, Math.round(pw * dpr)) / base.width });
+          const vp = p.getViewport({ scale: Math.min(1800, Math.round(pw * dpr)) / base.width });
           const c = document.createElement("canvas");
           c.width = Math.round(vp.width); c.height = Math.round(vp.height);
-          await p.render({ canvasContext: c.getContext("2d")!, viewport: vp }).promise;
+          const task = p.render({ canvasContext: c.getContext("2d")!, viewport: vp });
+          // pdf.js draws in small slices; a slice that would land during a page turn waits for it to finish.
+          (task as any).onContinue = (cont: () => void) => { const go = () => (turning && !gone ? setTimeout(go, 60) : cont()); go(); };
+          await task.promise;
           const blob: Blob | null = await new Promise(r => c.toBlob(r, "image/jpeg", 0.86));
           c.width = 0; c.height = 0;
           if (!blob || gone) continue;
           const url = URL.createObjectURL(blob); urls.push(url);
           const img = pages[n - 1].querySelector("img")!;
-          img.onload = () => { img.style.opacity = "1"; const ph = pages[n - 1].querySelector("span"); if (ph) ph.style.display = "none"; };
           img.src = url;
+          // Decoded off the main thread first; swapped in between turns, all at once.
+          try { await img.decode(); } catch { /* shown as it loads */ }
+          if (i > 0) await calm();
+          img.style.visibility = "visible";
+          const ph = pages[n - 1].querySelector("span"); if (ph) ph.style.display = "none";
         } catch { /* a page that cannot be drawn keeps its placeholder */ }
       }
     })();
