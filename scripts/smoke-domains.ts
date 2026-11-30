@@ -10,7 +10,7 @@
 import express from 'express';
 import http from 'http';
 import type { AddressInfo } from 'net';
-import { canonicalHost, assetLinks, publicAppUrl, adminAppUrl } from '../server/lib/public-url';
+import { canonicalHost, assetLinks, publicAppUrl, adminAppUrl, linkBase } from '../server/lib/public-url';
 
 const results: Array<{ name: string; pass: boolean }> = [];
 const check = (name: string, pass: boolean, detail = '') => { results.push({ name, pass }); console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail && !pass ? `  — ${detail}` : ''}`); };
@@ -58,7 +58,20 @@ async function main() {
         delete process.env.ADMIN_APP_URL;
         check('without an admin address, staff links use the public one', adminAppUrl() === 'https://app.unitefix.com');
 
-        check('no App Links file until the fingerprint is set', (await get(port, '/.well-known/assetlinks.json', 'app.unitefix.com')).status === 404);
+        // Production with nothing configured (or the Render address configured): still UniteFix's own domains.
+        const saved = { node: process.env.NODE_ENV, app: process.env.PUBLIC_APP_URL, api: process.env.PUBLIC_API_URL, client: process.env.CLIENT_URL };
+        delete process.env.PUBLIC_APP_URL; delete process.env.ADMIN_APP_URL;
+        process.env.NODE_ENV = 'production';
+        process.env.PUBLIC_API_URL = `https://${R}`; process.env.CLIENT_URL = 'https://admin.unitefix.com';
+        check('production with no address set: links use app.unitefix.com and admin.unitefix.com', publicAppUrl() === 'https://app.unitefix.com' && adminAppUrl() === 'https://admin.unitefix.com' && linkBase() === 'https://app.unitefix.com');
+        const prodPage = await get(port, '/news/e/abc', R);
+        check('…and pages on the Render address still move to app.unitefix.com', prodPage.status === 301 && prodPage.location === 'https://app.unitefix.com/news/e/abc', JSON.stringify(prodPage));
+        process.env.PUBLIC_APP_URL = `https://${R}/`;
+        check('an address set to the Render one is ignored: links never show it', publicAppUrl() === 'https://app.unitefix.com' && !linkBase().includes('onrender'));
+        process.env.NODE_ENV = saved.node ?? 'development';
+        for (const [k, v] of [['PUBLIC_APP_URL', saved.app], ['PUBLIC_API_URL', saved.api], ['CLIENT_URL', saved.client]] as const) { if (v == null) delete process.env[k]; else process.env[k] = v; }
+
+        check('no App Links file until the fingerprint is set',(await get(port, '/.well-known/assetlinks.json', 'app.unitefix.com')).status === 404);
         process.env.ANDROID_CERT_SHA256 = 'ab:cd:'.repeat(16).slice(0, 95);
         const al = await get(port, '/.well-known/assetlinks.json', 'app.unitefix.com');
         const j = JSON.parse(al.body);

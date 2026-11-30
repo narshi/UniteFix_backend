@@ -13,6 +13,7 @@
  */
 
 import { randomBytes } from 'crypto';
+import { linkBase } from '../lib/public-url';
 import { z } from 'zod';
 import { and, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { db } from '../db';
@@ -42,7 +43,8 @@ const where = z.object({
 const coords = { lat: z.number().min(-90).max(90).nullish(), lng: z.number().min(-180).max(180).nullish(), accuracy: z.number().min(0).max(100_000).nullish() };
 const token = () => randomBytes(18).toString('base64url');
 const code = () => 'SF-' + randomBytes(5).toString('base64').replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 6).padEnd(6, '4');
-const publicBase = () => (process.env.PUBLIC_API_URL || process.env.PUBLIC_APP_URL || 'https://unitefix-backend.onrender.com').replace(/\/$/, '');
+// Links people open (trip tracking, SOS): always UniteFix's own address, never the server's.
+const publicBase = () => linkBase();
 export const liveUrl = (t: string) => `${publicBase()}/api/safety/live/${t}`;
 const mapsUrl = (lat: number, lng: number) => `https://maps.google.com/?q=${lat},${lng}`;
 

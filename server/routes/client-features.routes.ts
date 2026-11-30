@@ -1081,7 +1081,7 @@ export function registerClientFeatureRoutes(app: Express) {
                 { expiresIn: '5m' },
             );
 
-            const base = process.env.PUBLIC_BASE_URL || publicAppUrl()
+            const base = publicAppUrl() || (process.env.PUBLIC_BASE_URL && !/onrender\.com/i.test(process.env.PUBLIC_BASE_URL) ? process.env.PUBLIC_BASE_URL : '')
                 || `${req.protocol}://${req.get('host')}`;
 
             res.json({
@@ -1221,7 +1221,7 @@ export function registerClientFeatureRoutes(app: Express) {
                 { expiresIn: '5m' },
             );
 
-            const base = process.env.PUBLIC_BASE_URL || publicAppUrl()
+            const base = publicAppUrl() || (process.env.PUBLIC_BASE_URL && !/onrender\.com/i.test(process.env.PUBLIC_BASE_URL) ? process.env.PUBLIC_BASE_URL : '')
                 || `${req.protocol}://${req.get('host')}`;
 
             res.json({

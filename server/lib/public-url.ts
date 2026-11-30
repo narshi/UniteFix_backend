@@ -6,9 +6,10 @@
  *                    and the API
  *   ADMIN_APP_URL    https://admin.unitefix.com — the staff dashboard
  *
- * Both point at this same Render service. Until they are set (the domains are
- * verified on Render first), everything keeps working on the onrender.com
- * address exactly as before.
+ * Both point at this same Render service. In production these are the
+ * defaults even when the settings are missing, so no link, page or message
+ * ever shows the onrender.com address. Elsewhere (development, tests) links
+ * follow the address the request came in on.
  *
  * The onrender.com address never goes away: app builds already installed call
  * its API. Pages opened on it are sent to the real domain instead, so the
@@ -19,12 +20,27 @@ import type { Request, Response, NextFunction } from 'express';
 
 const clean = (u: string | undefined) => (u ?? '').trim().replace(/\/+$/, '');
 
-/** The address for links people open and share; '' when no domain is configured. */
+const PRODUCTION_APP = 'https://app.unitefix.com';
+const PRODUCTION_ADMIN = 'https://admin.unitefix.com';
+const isProduction = () => process.env.NODE_ENV === 'production';
+/** A configured address that is the Render one is not a public address. */
+const notRender = (u: string) => (/\.onrender\.com/i.test(u) ? '' : u);
+
+/** The address for links people open and share; '' outside production when nothing is configured. */
 export function publicAppUrl(): string {
-    return clean(process.env.PUBLIC_APP_URL) || clean(process.env.HUB_BASE_URL) || clean(process.env.CLIENT_URL);
+    return notRender(clean(process.env.PUBLIC_APP_URL)) || notRender(clean(process.env.HUB_BASE_URL))
+        || (isProduction() ? PRODUCTION_APP : notRender(clean(process.env.CLIENT_URL)));
 }
 export function adminAppUrl(): string {
-    return clean(process.env.ADMIN_APP_URL) || publicAppUrl();
+    return notRender(clean(process.env.ADMIN_APP_URL)) || (isProduction() && !clean(process.env.PUBLIC_APP_URL) ? PRODUCTION_ADMIN : publicAppUrl());
+}
+
+/**
+ * Base for links built without a request (trip tracking, SOS, emails): the
+ * public address, else (development) the local server.
+ */
+export function linkBase(): string {
+    return publicAppUrl() || notRender(clean(process.env.PUBLIC_API_URL)) || `http://localhost:${process.env.PORT || 3000}`;
 }
 
 /** Browser origins on our own domains, for CORS. */
@@ -39,7 +55,7 @@ export function ownOrigins(): string[] {
  */
 export function canonicalHost() {
     return (req: Request, res: Response, next: NextFunction) => {
-        const app = clean(process.env.PUBLIC_APP_URL);
+        const app = publicAppUrl();
         if (!app || !/\.onrender\.com$/i.test(req.hostname)) return next();
         if (req.method !== 'GET' && req.method !== 'HEAD') return next();
         const p = req.path;

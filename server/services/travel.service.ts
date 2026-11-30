@@ -8,6 +8,7 @@
  */
 
 import { randomBytes } from 'crypto';
+import { linkBase } from '../lib/public-url';
 import { z } from 'zod';
 import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { db } from '../db';
@@ -100,7 +101,8 @@ const pickupInput = z.object({
 
 const OPEN: TripStatus[] = ['new', 'assigned', 'contacted', 'quoted'];
 const SETTINGS_KEY = 'travel';
-const publicBase = () => (process.env.PUBLIC_API_URL || process.env.PUBLIC_APP_URL || 'https://unitefix-backend.onrender.com').replace(/\/$/, '');
+// Links people open (trip tracking, SOS): always UniteFix's own address, never the server's.
+const publicBase = () => linkBase();
 const driverLink = (t: string) => `${publicBase()}/api/travel/driver/${t}`;
 /** The driver's trip link (shared with a travel partner's Hub so they can forward it). */
 export const driverLinkFor = driverLink;

@@ -387,7 +387,7 @@ React SPA served by the same Express server. Login (`admin-login.tsx`) → JWT i
 ### Server build & deployment (Render)
 - Dev: `npm run dev` → tsx runs `server/index.ts`; Vite middleware serves the admin client with HMR.
 - Build: `npm run build` → `vite build` (admin client → `dist/`) + `esbuild server/index.ts` (ESM bundle → `dist/index.js`); start with `node dist/index.js`.
-- Deployed to **Render** at `https://unitefix-backend.onrender.com` (hardcoded as the mobile production base URL; no render.yaml — configured in the Render dashboard). Node 20 pinned via `engines`. Health check `GET /api/health`; graceful SIGTERM shutdown drains HTTP + DB pool; helmet CSP enabled in production; CORS allowlist via `CLIENT_URL`.
+- Deployed to **Render**, served on `https://app.unitefix.com` (API, Partner Hub, shared links; the mobile production base URL) and `https://admin.unitefix.com` (staff). The Render address stays live only for app builds installed before the switch; pages opened on it redirect to the real domain, and no link is ever built on it (no render.yaml — configured in the Render dashboard). Node 20 pinned via `engines`. Health check `GET /api/health`; graceful SIGTERM shutdown drains HTTP + DB pool; helmet CSP enabled in production; CORS allowlist via `CLIENT_URL`.
 - DB workflow: `npm run db:push` (drizzle-kit push, PostGIS tables excluded via `extensionsFilters`), seed scripts in `/scripts` (districts, pincodes, platform config, catalog, admin user, test data), plus manual SQL in `/migrations`.
 
 ### Mobile build (Expo prebuild + Gradle)

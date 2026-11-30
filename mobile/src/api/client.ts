@@ -23,7 +23,8 @@ export const APP_VERSION_CODE = Number(Application.nativeBuildVersion) || 0;
 // This prevents "Network Error" caused by hardcoded IPs going stale after DHCP changes.
 // hostUri looks like "192.168.1.x:8081" — we extract just the IP part.
 function getApiBaseUrl(): string {
-    if (!__DEV__) return 'https://unitefix-backend.onrender.com';
+    // UniteFix's own address (the same server). Builds installed before this one call the Render address, which stays live for them.
+    if (!__DEV__) return 'https://app.unitefix.com';
 
     // Try to extract IP from expo-constants (works in Expo Go and dev builds)
     const hostUri = Constants.expoConfig?.hostUri ?? (Constants as any).manifest?.debuggerHost ?? '';
@@ -37,7 +38,7 @@ function getApiBaseUrl(): string {
     return 'http://localhost:3000';
 }
 
-/** Where the app's API calls go. Builds already installed use the Render address, which stays live. */
+/** Where the app's API calls go: app.unitefix.com in release builds. */
 export const API_BASE_URL = getApiBaseUrl();
 
 /**

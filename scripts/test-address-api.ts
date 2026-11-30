@@ -1,7 +1,7 @@
 import axios from "axios";
 
 async function test() {
-  const api = axios.create({ baseURL: "https://unitefix-backend.onrender.com" });
+  const api = axios.create({ baseURL: "https://app.unitefix.com" });
   
   // 1. Register a test user
   const email = `test-${Date.now()}@example.com`;

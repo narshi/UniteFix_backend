@@ -30,6 +30,7 @@ import { recordAudit } from '../lib/audit';
 import { StoreParcels } from '../services/store/parcels.service';
 import { IndiaPost } from '../services/store/india-post.service';
 import logger from '../lib/logger';
+import { publicAppUrl } from '../lib/public-url';
 
 /** What a booking request may carry (staff and partners alike). */
 export const indiaPostBooking = z.object({
@@ -198,7 +199,7 @@ export function registerStoreRoutes(app: Express) {
         try {
             const orderId = Number(req.params.id), docId = await StoreOrders.documentFor(uid(req), Number(req.params.id), Number(req.params.docId));
             const exp = Math.floor(Date.now() / 1000) + 600;
-            const base = (process.env.PUBLIC_API_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+            const base = publicAppUrl() || `${req.protocol}://${req.get('host')}`;
             res.json({ success: true, data: { url: `${base}/api/store/doc/${orderId}/${docId}.pdf?exp=${exp}&sig=${docSignature(orderId, docId, exp)}` } });
         } catch (e) { hubError(e, res, next); }
     });

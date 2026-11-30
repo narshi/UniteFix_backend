@@ -16,6 +16,7 @@
  */
 
 import { randomBytes } from 'crypto';
+import { linkBase } from '../lib/public-url';
 import { z } from 'zod';
 import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { db } from '../db';
@@ -40,7 +41,8 @@ const locInput = z.object({
     lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180),
     accuracy: z.number().min(0).max(100_000).nullish(), speed: z.number().min(-1).max(200).nullish(),
 });
-const publicBase = () => (process.env.PUBLIC_API_URL || process.env.PUBLIC_APP_URL || 'https://unitefix-backend.onrender.com').replace(/\/$/, '');
+// Links people open (trip tracking, SOS): always UniteFix's own address, never the server's.
+const publicBase = () => linkBase();
 export const followUrl = (t: string) => `${publicBase()}/api/travel/follow/${t}`;
 const istHour = (now: number) => new Date(now + 330 * 60_000).getUTCHours();
 type Trip = typeof travelTrips.$inferSelect;
