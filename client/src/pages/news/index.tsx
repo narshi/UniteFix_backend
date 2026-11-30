@@ -203,7 +203,7 @@ function ReaderPage({ id }: { id: string }) {
         if (gone) return;
         setError(e?.status === 403 ? "This reading link has expired. Go back and open the edition again."
           : e?.status === 410 || e?.status === 404 ? "This edition is no longer available."
-          : "The edition could not be opened. Check your connection and try again.");
+          : `The edition could not be opened. Check your connection and try again.${e?.status ? ` (error ${e.status})` : e?.name ? ` (${e.name})` : ""}`);
       }
     })();
     return () => { gone = true; if (d) void d.destroy(); };

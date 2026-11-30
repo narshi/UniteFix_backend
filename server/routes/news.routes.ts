@@ -348,9 +348,14 @@ export function registerNewsRoutes(app: Express) {
             res.setHeader('Content-Disposition', 'inline');
             res.setHeader('Cache-Control', 'private, max-age=1800');
             if (f.size) res.setHeader('Content-Length', String(f.size));
-            f.stream.on('error', (e) => { logger.warn(`[NEWS] stream failed: ${e.message}`); res.destroy(e); });
+            f.stream.on('error', (e) => { logger.warn(`[NEWS] stream failed for edition #${id}: ${e.message}`); res.destroy(e); });
             f.stream.pipe(res);
-        } catch (err) { hubError(err, res, next); }
+        } catch (err: any) {
+            if (err instanceof HubError) return hubError(err, res, next);
+            // The file could not be fetched from storage: say so in the log, and to the reader as a 502.
+            logger.error(`[NEWS] edition #${id} could not be read from storage: ${err?.message}`);
+            res.status(502).json({ success: false, code: 'STORAGE', message: 'The paper\'s file could not be fetched. Try again in a moment.' });
+        }
     });
 
     // ── Staff ──

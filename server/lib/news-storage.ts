@@ -56,10 +56,23 @@ export const NewsStorage = {
         if (storedKey.startsWith('cld:')) {
             if (!cloudReady()) throw new NewsStorageUnavailable('Storage is not configured.');
             const publicId = storedKey.slice(4);
-            const url = cloudinary.url(publicId, { resource_type: 'raw', type: 'authenticated', sign_url: true, secure: true });
-            const res = await fetch(url);
-            if (!res.ok || !res.body) throw new Error(`Storage fetch failed (${res.status})`);
-            const size = Number(res.headers.get('content-length')) || null;
+            // Uncompressed, so the length Cloudinary reports is the length the reader receives:
+            // fetch unpacks gzip by itself while content-length still counts the packed bytes,
+            // and sending that number cut the download short.
+            const get = (u: string) => fetch(u, { headers: { 'accept-encoding': 'identity' } });
+            const delivery = cloudinary.url(publicId, { resource_type: 'raw', type: 'authenticated', sign_url: true, secure: true });
+            let res = await get(delivery);
+            if (!res.ok) {
+                // Cloudinary refuses PDF delivery on accounts where "Allow delivery of PDF and ZIP
+                // files" is off (Settings → Security). Its download API is not affected.
+                const why = `${res.status} ${res.headers.get('x-cld-error') ?? ''}`.trim();
+                const api = cloudinary.utils.private_download_url(publicId, '', { resource_type: 'raw', type: 'authenticated', expires_at: Math.floor(Date.now() / 1000) + 600 });
+                res = await get(api);
+                console.warn(`[NEWS] Cloudinary delivery refused (${why}); download API ${res.ok ? 'worked' : `failed too (${res.status} ${res.headers.get('x-cld-error') ?? ''})`}`);
+            }
+            if (!res.ok || !res.body) throw new Error(`Storage fetch failed (${res.status} ${res.headers.get('x-cld-error') ?? ''})`.trim());
+            const packed = !!res.headers.get('content-encoding') && res.headers.get('content-encoding') !== 'identity';
+            const size = packed ? null : Number(res.headers.get('content-length')) || null;
             return { stream: Readable.fromWeb(res.body as any), size };
         }
         if (storedKey.startsWith('local:')) {
