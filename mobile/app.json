@@ -3,7 +3,7 @@
     "name": "UniteFix",
     "slug": "unitefix-mobile",
     "scheme": "unitefix",
-    "version": "1.0.25",
+    "version": "1.0.37",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -25,8 +25,37 @@
     },
     "android": {
       "package": "com.unitefix.app",
-      "blockedPermissions": ["android.permission.RECORD_AUDIO"],
-      "versionCode": 26,
+      "versionCode": 38,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "app.unitefix.com",
+              "pathPrefix": "/news/e/"
+            },
+            {
+              "scheme": "https",
+              "host": "app.unitefix.com",
+              "pathPrefix": "/news/p/"
+            },
+            {
+              "scheme": "https",
+              "host": "app.unitefix.com",
+              "pathPrefix": "/p/"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ],
       "googleServicesFile": "./google-services.json",
       "config": {
         "googleMaps": {
