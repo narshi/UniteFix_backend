@@ -10,10 +10,10 @@
  * Includes: ErrorBoundary, deep linking, push notification initialization
  */
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { NavigationContainer, NavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { ActivityIndicator, View, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useAuthStore } from '../stores/auth.store';
 import { AuthStack } from './AuthStack';
 import { CustomerStack } from './CustomerStack';
@@ -31,6 +31,7 @@ import {
 import * as SecureStore from 'expo-secure-store';
 import { onNewsLink, takePendingNewsLink } from '../services/newsLinks';
 import { colors } from '../theme/colors';
+import { BrandSplash, splashTimeLeft } from '../components/BrandSplash';
 
 const RootStack = createNativeStackNavigator();
 
@@ -58,12 +59,15 @@ function notificationKey(response: any): string {
     return parts.join('|').slice(0, 180) || 'unknown';
 }
 
-function LoadingScreen() {
-    return (
-        <View style={styles.loading}>
-            <ActivityIndicator size="large" color={colors.primary} />
-        </View>
-    );
+/** The splash stays until the session is restored and the name has had a moment on screen. */
+function useSplashDone(ready: boolean) {
+    const [timeUp, setTimeUp] = useState(() => splashTimeLeft() === 0);
+    useEffect(() => {
+        if (timeUp) return;
+        const t = setTimeout(() => setTimeUp(true), splashTimeLeft());
+        return () => clearTimeout(t);
+    }, [timeUp]);
+    return ready && timeUp;
 }
 
 /**
@@ -104,6 +108,7 @@ const STACK_OF: Partial<Record<ReturnType<typeof getNavigationBranch>, string>> 
 export function RootNavigator() {
     const { isAuthenticated, isLoading, hydrate, recordActivity, user } = useAuthStore();
     const navigationRef = useRef<NavigationContainerRef<any>>(null);
+    const splashDone = useSplashDone(!isLoading);
 
     useEffect(() => {
         hydrate();
@@ -258,8 +263,8 @@ export function RootNavigator() {
         return () => { off(); if (timer) clearTimeout(timer); };
     }, [branchNow]);
 
-    if (isLoading) {
-        return <LoadingScreen />;
+    if (!splashDone) {
+        return <BrandSplash />;
     }
 
     const branch = isAuthenticated ? getNavigationBranch(user) : 'auth';
