@@ -3,15 +3,15 @@
     "name": "UniteFix",
     "slug": "unitefix-mobile",
     "scheme": "unitefix",
-    "version": "1.0.37",
+    "version": "1.0.39",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "newArchEnabled": false,
     "splash": {
-      "image": "./assets/app_icon.png",
+      "image": "./assets/splash-logo.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0a1628"
+      "backgroundColor": "#0A1628"
     },
     "ios": {
       "supportsTablet": true,
@@ -25,7 +25,7 @@
     },
     "android": {
       "package": "com.unitefix.app",
-      "versionCode": 38,
+      "versionCode": 40,
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
       ],
