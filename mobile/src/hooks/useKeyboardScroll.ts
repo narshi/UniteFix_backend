@@ -1,11 +1,10 @@
 /**
  * Keeps the field being typed in above the keyboard, on Android as well.
  *
- * The app draws edge to edge, and in that mode Android no longer shrinks the
- * screen for the keyboard ("adjustResize" does nothing), so a form near the
- * bottom ends up under it. This leaves room under the content for the
- * keyboard and scrolls the focused field into view when the keyboard opens
- * or another field is chosen.
+ * On Android the app already shrinks for the keyboard (KeyboardInset); on
+ * iPhone, leave kb.height of room under the content. Either way this scrolls
+ * the focused field just above the keyboard when it opens or another field
+ * is chosen — so a long form never hides what is being typed.
  *
  *   const kb = useKeyboardScroll();
  *   <ScrollView {...kb.scrollProps} contentContainerStyle={{ paddingBottom: kb.open ? kb.height + 24 : 120 }}>

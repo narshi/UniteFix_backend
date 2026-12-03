@@ -109,7 +109,7 @@ export default function JobProgressActions({ assignment, onLeft }: { assignment:
             )}
 
             <Modal visible={!!mode} animationType="slide" onRequestClose={() => setMode(null)} statusBarTranslucent>
-                <KeyboardAvoidingView style={styles.sheet} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+                <KeyboardAvoidingView style={styles.sheet} behavior="padding">
                     <View style={[styles.sheetHead, { paddingTop: headerTop }]}>
                         <Text style={styles.sheetTitle}>{mode === 'later' ? 'Continue another day' : 'Could not fix it'}</Text>
                         <TouchableOpacity onPress={() => setMode(null)} accessibilityRole="button" accessibilityLabel="Close" hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>

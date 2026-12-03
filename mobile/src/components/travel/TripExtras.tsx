@@ -18,6 +18,7 @@ import { travelApi, RATING_TAGS, type MyTrip } from '../../api/travel.api';
 import { getApiErrorMessage } from '../../api/client';
 import { brand } from '../../theme/colors';
 import { spacing, radii } from '../../theme/spacing';
+import { KeyboardSheet } from '../../components/KeyboardInset';
 
 const key = (id: number) => `uf_tripmode_${id}`;
 
@@ -125,6 +126,7 @@ export function RateTrip({ trip, visible, onClose, onDone }: { trip: MyTrip; vis
     };
     return (
         <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+            <KeyboardSheet>
             <Pressable style={st.shade} onPress={onClose} />
             <View style={st.sheet} accessibilityViewIsModal>
                 <View style={st.top}><Text style={st.title}>{t('trip.rate_title', 'How was your trip?')}</Text><Pressable onPress={onClose} hitSlop={10} accessibilityLabel={t('common.close', 'Close')}><X size={22} color={brand.textSecondary} /></Pressable></View>
@@ -157,6 +159,7 @@ export function RateTrip({ trip, visible, onClose, onDone }: { trip: MyTrip; vis
                     </Pressable>
                 </ScrollView>
             </View>
+            </KeyboardSheet>
         </Modal>
     );
 }

@@ -11,6 +11,7 @@ import { Alert } from 'react-native';
 import { PremiumAlertProvider, PremiumAlertService } from './src/components/ui/PremiumAlert';
 import { useAppUpdateCheck } from './src/hooks/useAppUpdateCheck';
 import { ForceUpdateGate } from './src/components/ForceUpdateGate';
+import { KeyboardInset } from './src/components/KeyboardInset';
 import './src/i18n';
 
 // --- GLOBAL ALERT INTERCEPTOR ---
@@ -43,7 +44,10 @@ function AppShell() {
   return (
     <>
       <StatusBar style="dark" />
-      <RootNavigator />
+      {/* Android: the app shrinks for the keyboard, as forms expect. */}
+      <KeyboardInset>
+        <RootNavigator />
+      </KeyboardInset>
       <PremiumAlertProvider />
       {/* Covers everything when this build is below the minimum staff set. */}
       <ForceUpdateGate />

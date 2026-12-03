@@ -220,7 +220,7 @@ export function OrderDetailScreen({ navigation, route }: Props) {
                     <Actions order={data} busy={busy} onPay={() => payNow(data)} onCancel={() => cancel(data)} onReturn={() => setReturnOpen(true)} bottom={bottomBar} />
 
                     <Modal visible={returnOpen} transparent animationType="slide" onRequestClose={() => setReturnOpen(false)}>
-                        <KeyboardAvoidingView style={styles.sheetWrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+                        <KeyboardAvoidingView style={styles.sheetWrap} behavior="padding">
                             <Pressable style={styles.backdrop} onPress={() => setReturnOpen(false)} />
                             <View style={[styles.sheet, { paddingBottom: bottomBar + spacing.md }]}>
                                 <Text style={styles.sheetTitle}>What is wrong with the delivery?</Text>

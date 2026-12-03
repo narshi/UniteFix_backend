@@ -88,7 +88,7 @@ export function ReasonSheet({ visible, title, hint, confirmLabel, withRating, mi
     const ok = withRating ? rating > 0 : text.trim().length >= minLength;
     return (
         <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheetWrap}>
+            <KeyboardAvoidingView behavior="padding" style={styles.sheetWrap}>
                 <TouchableOpacity style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
                 <View style={styles.sheet}>
                     <Text style={styles.sheetTitle}>{title}</Text>

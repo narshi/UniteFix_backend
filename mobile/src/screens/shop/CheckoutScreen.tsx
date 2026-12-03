@@ -18,7 +18,7 @@
  */
 
 import React, { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, Modal, FlatList, ActivityIndicator, Alert, Keyboard, Switch } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, Modal, FlatList, ActivityIndicator, Alert, Keyboard, Switch, Platform } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Crypto from 'expo-crypto';
@@ -221,7 +221,7 @@ export function CheckoutScreen({ navigation, route }: Props) {
     return (
         <View style={styles.screen}>
             <ScreenHeader title="Checkout" onBack={() => navigation.goBack()} />
-            <ScrollView {...kb.scrollProps} contentContainerStyle={{ padding: spacing.base, gap: spacing.md, paddingBottom: kb.open ? kb.height + spacing.xl : 180 }}>
+            <ScrollView {...kb.scrollProps} contentContainerStyle={{ padding: spacing.base, gap: spacing.md, paddingBottom: kb.open ? (Platform.OS === 'ios' ? kb.height : 0) + spacing.xl : 180 }}>
                 {mode === 'saved' ? (
                     <View style={styles.card}>
                         <View style={styles.cardHead}>

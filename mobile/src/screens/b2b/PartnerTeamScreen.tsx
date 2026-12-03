@@ -17,6 +17,7 @@ import { typography } from '../../theme/typography';
 import { spacing, radii } from '../../theme/spacing';
 import { useScreenInsets } from '../../theme/layout';
 import { Button } from '../../components/ui';
+import { KeyboardSheet } from '../../components/KeyboardInset';
 
 type Mode = 'default' | Commission['type'];
 const VER: Record<string, { label: string; color: string }> = {
@@ -111,6 +112,7 @@ export function PartnerTeamScreen() {
 
             {/* One technician's commission */}
             <Modal visible={!!cFor} transparent animationType="slide" onRequestClose={() => setCFor(null)} statusBarTranslucent>
+                <KeyboardSheet>
                 <View style={styles.backdrop}><View style={styles.sheet}>
                     <View style={styles.sheetHead}><Text style={styles.sheetTitle}>Commission from {cFor?.t.fullName}</Text><TouchableOpacity onPress={() => setCFor(null)} accessibilityLabel="Close"><X size={22} color={colors.textPrimary} /></TouchableOpacity></View>
                     {cFor && (<>
@@ -125,10 +127,12 @@ export function PartnerTeamScreen() {
                         }} style={{ marginTop: spacing.sm }} />
                     </>)}
                 </View></View>
+                </KeyboardSheet>
             </Modal>
 
             {/* Add a technician, or yourself */}
             <Modal visible={!!adding} transparent animationType="slide" onRequestClose={() => setAdding(null)} statusBarTranslucent>
+                <KeyboardSheet>
                 <View style={styles.backdrop}><View style={styles.sheet}>
                     <View style={styles.sheetHead}><Text style={styles.sheetTitle}>Add to your team</Text><TouchableOpacity onPress={() => setAdding(null)} accessibilityLabel="Close"><X size={22} color={colors.textPrimary} /></TouchableOpacity></View>
                     {adding && (<>
@@ -146,6 +150,7 @@ export function PartnerTeamScreen() {
                         }} style={{ marginTop: spacing.sm }} />
                     </>)}
                 </View></View>
+                </KeyboardSheet>
             </Modal>
         </View>
     );

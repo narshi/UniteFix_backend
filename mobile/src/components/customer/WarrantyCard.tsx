@@ -25,6 +25,7 @@ import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing, radii } from '../../theme/spacing';
 import { Button } from '../ui';
+import { KeyboardSheet } from '../../components/KeyboardInset';
 
 interface Props {
     bookingId: number;
@@ -146,6 +147,7 @@ export default function WarrantyCard({ bookingId, claimable = true }: Props) {
             )}
 
             <Modal visible={!!claimFor} transparent animationType="slide" onRequestClose={() => setClaimFor(null)}>
+                <KeyboardSheet>
                 <View style={styles.modalWrap}>
                     <View style={styles.modal}>
                         <View style={styles.modalHead}>
@@ -200,6 +202,7 @@ export default function WarrantyCard({ bookingId, claimable = true }: Props) {
                         </Text>
                     </View>
                 </View>
+                </KeyboardSheet>
             </Modal>
         </View>
     );

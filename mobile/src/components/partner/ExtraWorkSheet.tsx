@@ -48,7 +48,7 @@ export default function ExtraWorkSheet({ visible, bookingId, gstPercent, feePerc
 
     return (
         <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-            <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+            <KeyboardAvoidingView style={styles.container} behavior="padding">
                 <View style={[styles.header, { paddingTop: headerTop }]}>
                     <Text style={styles.title}>Extra work</Text>
                     <TouchableOpacity onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>

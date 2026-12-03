@@ -18,6 +18,7 @@ import { safetyApi, REPORT_REASONS, HELP_REASONS, type SafetyWhere, type SosResu
 import { getApiErrorMessage } from '../../api/client';
 import { brand } from '../../theme/colors';
 import { spacing, radii } from '../../theme/spacing';
+import { KeyboardSheet } from '../../components/KeyboardInset';
 
 const RED = '#D92D20', RED_SOFT = '#FEE4E2';
 export type SafetyPerson = { id?: number; role: string; name: string; phone?: string | null; vehicle?: string | null; plate?: string | null; verified?: boolean; ours?: boolean };
@@ -129,6 +130,7 @@ export function SafetySheet({ visible, onClose, where, people = [], manager }: {
 
     return (
         <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+            <KeyboardSheet>
             <Pressable style={s.shade} onPress={onClose} accessibilityLabel={t('common.close', 'Close')} />
             <View style={s.sheet} accessibilityViewIsModal>
                 <View style={s.top}>
@@ -230,6 +232,7 @@ export function SafetySheet({ visible, onClose, where, people = [], manager }: {
                     {view === 'team' && <Text style={s.note}>{t('safety.team_note', 'If the person or car in front of you does not match, do not get in. Call your travel manager.')}</Text>}
                 </ScrollView>
             </View>
+            </KeyboardSheet>
         </Modal>
     );
 }
@@ -251,6 +254,7 @@ export function HelpSheet({ visible, onClose, tripId, manager }: { visible: bool
     };
     return (
         <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+            <KeyboardSheet>
             <Pressable style={s.shade} onPress={onClose} />
             <View style={s.sheet} accessibilityViewIsModal>
                 <View style={s.top}><LifeBuoy size={22} color={brand.navy} /><Text style={s.title}>{t('safety.help_title', 'Help with your trip')}</Text><Pressable onPress={onClose} hitSlop={10}><X size={22} color={brand.textSecondary} /></Pressable></View>
@@ -269,6 +273,7 @@ export function HelpSheet({ visible, onClose, tripId, manager }: { visible: bool
                     )}
                 </ScrollView>
             </View>
+            </KeyboardSheet>
         </Modal>
     );
 }

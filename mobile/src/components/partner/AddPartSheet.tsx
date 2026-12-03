@@ -489,7 +489,7 @@ export default function AddPartSheet({ visible, bookingId, onClose, onSent, init
 
     return (
         <Modal visible={visible} animationType="slide" onRequestClose={back} statusBarTranslucent>
-            <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+            <KeyboardAvoidingView style={styles.screen} behavior="padding">
                 <View style={[styles.head, { paddingTop: headerTop }]}>
                     <TouchableOpacity onPress={back} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} accessibilityLabel={step === 'find' || (step === 'details' && (!canUseStock || initial)) ? 'Close' : 'Back'}>
                         {step === 'find' || (step === 'details' && (!canUseStock || initial)) ? <X size={22} color={colors.textPrimary} /> : <ArrowLeft size={22} color={colors.textPrimary} />}
