@@ -29,6 +29,8 @@
  *     GET    /api/public/news/e/:token         what a shared link shows — never the PDF
  *     GET    /api/public/news/e/:token/preview the preview image (for chat previews)
  *     GET    /api/public/news/p/:code          a paper's public page
+ *     GET    /api/public/news/web-signin       Firebase web settings, so readers without the
+ *                                               app (iPhone, computer) can sign in and read
  *     GET    /api/public/news/file/:id?exp=&sig=  the PDF, for a signed reader link only
  *   Staff (/api/admin/hub/* → the partners capability)
  *     GET    /api/admin/hub/news/papers, /papers/:id/editions, /plans
@@ -323,6 +325,24 @@ export function registerNewsRoutes(app: Express) {
     });
 
     // ── Public ──
+    // Readers without the app (iPhone, computer) sign in on the shared pages
+    // with Firebase phone sign-in — the same accounts as the app. Needs a Web
+    // app in the Firebase project (FIREBASE_WEB_API_KEY, FIREBASE_WEB_APP_ID)
+    // and app.unitefix.com in its authorised domains; without the key the
+    // pages offer the app only, as before. These values are public by design.
+    app.get('/api/public/news/web-signin', (_req, res) => {
+        const apiKey = process.env.FIREBASE_WEB_API_KEY?.trim();
+        const projectId = process.env.FIREBASE_PROJECT_ID?.trim() || 'unitefix-e7ae3';
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.json({
+            success: true,
+            data: apiKey ? {
+                enabled: true, apiKey, projectId,
+                authDomain: process.env.FIREBASE_WEB_AUTH_DOMAIN?.trim() || `${projectId}.firebaseapp.com`,
+                appId: process.env.FIREBASE_WEB_APP_ID?.trim() || undefined,
+            } : { enabled: false },
+        });
+    });
     app.get('/api/public/news/e/:token', async (req, res, next) => {
         try {
             const e = await NewsService.publicEdition(String(req.params.token));

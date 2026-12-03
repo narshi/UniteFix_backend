@@ -153,7 +153,7 @@ async function main() {
         await page.goto(`${BASE}/news/e/${ed.publicToken}`, { waitUntil: 'networkidle' });
         await page.waitForTimeout(800);
         const text = await page.locator('body').innerText();
-        if (!/Read all 6 pages free on UniteFix/.test(text)) errors.push(`shared ${tag}: install card missing`);
+        if (!/Read all 6 pages free( on UniteFix)?/.test(text)) errors.push(`shared ${tag}: install card missing`);
         if (tag === 'android' && !(await page.locator('a[href^="intent://news/e/"]').count())) errors.push('shared android: no open-in-app link');
         if (tag === 'iphone' && !/iPhone app is on its way/.test(text)) errors.push('shared iphone: no iPhone note');
         const ok = await page.evaluate(() => { const i = document.querySelector('main img[alt^="The top half"]') as HTMLImageElement | null; return !!i && i.naturalWidth > 0; });
@@ -162,7 +162,8 @@ async function main() {
         await page.screenshot({ path: `${OUT}/shared-${tag}.png`, fullPage: true });
         await page.goto(`${BASE}/news/p/${bp.partnerCode}`, { waitUntil: 'networkidle' });
         await page.waitForTimeout(600);
-        if (!/Follow ತತ್ತ್ವನಿಷ್ಠ Tattvanishtha on UniteFix/.test(await page.locator('body').innerText())) errors.push(`paper ${tag}: follow card missing`);
+        // iPhone gets the read-here card when web sign-in is set up (ui-check-news-web.ts covers it).
+        if (!/Follow ತತ್ತ್ವನಿಷ್ಠ Tattvanishtha( on UniteFix)?/.test(await page.locator('body').innerText())) errors.push(`paper ${tag}: follow card missing`);
         await overflow(page, `paper ${tag}`);
         await page.screenshot({ path: `${OUT}/paper-${tag}.png`, fullPage: true });
         await ctx.close();

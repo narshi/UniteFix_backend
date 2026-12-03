@@ -320,7 +320,7 @@ export class NewsService {
     static async follow(userId: number, paperId: number, on: boolean, source = 'app') {
         const [p] = await db.select({ id: newsPapers.id }).from(newsPapers).where(and(eq(newsPapers.id, paperId), readable())).limit(1);
         if (!p) throw new HubError('This paper is not available.', 'NOT_FOUND', 404);
-        if (on) await db.insert(newsFollows).values({ userId, paperId, source: ['app', 'link', 'qr'].includes(source) ? source : 'app' }).onConflictDoNothing();
+        if (on) await db.insert(newsFollows).values({ userId, paperId, source: ['app', 'link', 'qr', 'web'].includes(source) ? source : 'app' }).onConflictDoNothing();
         else await db.delete(newsFollows).where(and(eq(newsFollows.userId, userId), eq(newsFollows.paperId, paperId)));
         return { following: on };
     }

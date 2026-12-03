@@ -3,15 +3,18 @@
  *
  *   /news/e/:token   a shared edition: the paper, the date and the top half of
  *                    page one, fading out — then "read the rest in the app"
+ *                    on Android; on iPhone and computers, sign in with the
+ *                    phone number and read it here (web-read.tsx)
  *   /news/p/:code    a paper's follow page (the link and QR code papers post)
- *   /news/read/:id   the full reader, opened only from the app with a signed,
- *                    expiring link
+ *   /news/read/:id   the full reader, opened with a signed, expiring link —
+ *                    inside the app, or in the browser after signing in
  *
  * Newsprint rather than dashboard: warm paper, black ink, a serif masthead
  * face that also covers Kannada and Devanagari.
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useWebSignIn, useSession, SignInDialog, SignedInLine, openEdition, newsApi, NeedsSignIn, WebAdBar } from "./web-read";
 
 const PLAY = "https://play.google.com/store/apps/details?id=com.unitefix.app";
 const serif = { fontFamily: '"Noto Serif", "Noto Serif Kannada", "Noto Serif Devanagari", Georgia, serif' } as const;
@@ -102,10 +105,57 @@ function InstallCard({ title, body, path }: { title: string; body: ReactNode; pa
         {os === "android" && <a href={PLAY} className="inline-flex min-h-[48px] items-center justify-center rounded-lg border border-[#16130F]/30 px-5 text-sm font-medium">Get it on Google Play</a>}
       </div>
       <p className="mt-3 text-xs text-[#6B6358]">
-        {os === "ios" ? "The UniteFix app is on Android today; the iPhone app is on its way. Share this link with someone on Android to read it now." : "Free to read. Sign in with your phone number."}
+        {os === "ios" ? "The UniteFix app is on Android today; the iPhone app is on its way." : "Free to read. Sign in with your phone number."}
       </p>
     </section>
   );
+}
+
+/** Readers without the app (iPhone, computer): sign in with the phone number and act here. */
+function WebCard({ title, body, action, busyLabel, done, onAct, error }: { title: string; body: ReactNode; action: string; busyLabel: string; done?: ReactNode; onAct: () => Promise<void>; error: string | null }) {
+  const os = platform();
+  const [busy, setBusy] = useState(false);
+  return (
+    <section className="rounded-xl border-2 border-[#16130F] bg-white p-5 shadow-[4px_4px_0_#16130F]">
+      <h2 className="text-xl font-bold leading-snug" style={serif}>{title}</h2>
+      <div className="mt-2 text-sm leading-relaxed text-[#3D372F]">{body}</div>
+      <div className="mt-4">
+        {done ?? (
+          <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { await onAct(); } finally { setBusy(false); } }}
+            className="inline-flex min-h-[48px] w-full items-center justify-center rounded-lg bg-[#A3271F] px-5 text-base font-semibold text-white disabled:opacity-60 sm:w-auto">
+            {busy ? busyLabel : action}
+          </button>
+        )}
+      </div>
+      {error && <p role="alert" className="mt-3 rounded-lg bg-[#A3271F]/10 px-3 py-2 text-sm text-[#7A1D17]">{error}</p>}
+      <SignedInLine />
+      <p className="mt-3 text-xs text-[#6B6358]">
+        {os === "ios" ? "The UniteFix iPhone app is on its way — your account and papers will be there when it arrives." : <>On an Android phone? <a href={PLAY} target="_blank" rel="noreferrer" className="text-[#A3271F] underline">Get the UniteFix app</a> for new-edition alerts.</>}
+      </p>
+    </section>
+  );
+}
+
+/** Runs an action as the signed-in reader, asking them to sign in first when needed. */
+function useSignedIn(reason: string) {
+  const cfg = useWebSignIn();
+  const [pending, setPending] = useState<null | (() => Promise<void>)>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (act: () => Promise<void>) => {
+    setError(null);
+    try { await act(); }
+    catch (e: any) {
+      if (e instanceof NeedsSignIn) setPending(() => act);
+      else setError(e?.message ?? "Something went wrong. Try again.");
+    }
+  };
+  const dialog = (
+    <SignInDialog open={!!pending} cfg={cfg} reason={reason} onClose={() => setPending(null)}
+      onDone={() => { const act = pending; setPending(null); if (act) void run(act); }} />
+  );
+  // Android keeps the app flow; iPhone and computers read here once sign-in is set up.
+  const web = platform() !== "android" && !!cfg?.enabled;
+  return { web, ready: cfg !== null, run, error, dialog };
 }
 
 function Missing({ text }: { text: string }) {
@@ -117,7 +167,8 @@ function Missing({ text }: { text: string }) {
 function SharedEditionPage({ token }: { token: string }) {
   const { data: e, error, loading } = useJson<SharedEdition>(`/api/public/news/e/${encodeURIComponent(token)}`);
   useEffect(() => { if (e) document.title = `${e.paper} — ${longDay(e.editionDate)}`; }, [e]);
-  if (loading) return <Shell><p className="py-20 text-center text-[#6B6358]">Loading…</p></Shell>;
+  const reader = useSignedIn("Sign in with your mobile number to read the whole paper, free.");
+  if (loading || (e?.available && !reader.ready)) return <Shell><p className="py-20 text-center text-[#6B6358]">Loading…</p></Shell>;
   if (error || !e) return <Shell><Missing text="This link is not valid any more." /></Shell>;
   const rest = Math.max(0, e.pageCount - 1);
   return (
@@ -135,12 +186,20 @@ function SharedEditionPage({ token }: { token: string }) {
         </p>
       )}
       <div className="relative -mt-16">
-        <InstallCard
+        {e.available && reader.web ? (
+          <WebCard
+            title={`Read all ${e.pageCount} page${e.pageCount === 1 ? "" : "s"} free`}
+            body={<>{rest > 0 ? <>You are seeing half of the front page. </> : null}Sign in with your mobile number to read the whole of <b>{e.paper}</b> here — page by page, like the printed paper.</>}
+            action="Read the full paper" busyLabel="Opening…" error={reader.error}
+            onAct={() => reader.run(() => openEdition(e.id))}
+          />
+        ) : <InstallCard
           title={e.available ? `Read all ${e.pageCount} page${e.pageCount === 1 ? "" : "s"} free on UniteFix` : `Read today's ${e.paper} on UniteFix`}
           path={e.available ? `news/e/${token}` : `news/p/${e.paperCode}`}
           body={<>{e.available && rest > 0 ? <>You are seeing half of the front page. </> : null}Install the UniteFix app to read the whole paper, follow <b>{e.paper}</b> and get every new edition the moment it comes out.</>}
-        />
+        />}
       </div>
+      {reader.dialog}
       <p className="mt-6 text-center text-xs text-[#6B6358]">Published by {e.paper} · {e.languageLabel}. UniteFix carries it with the publisher's permission.</p>
     </Shell>
   );
@@ -151,7 +210,17 @@ function SharedEditionPage({ token }: { token: string }) {
 function PaperPage({ code }: { code: string }) {
   const { data: p, error, loading } = useJson<PublicPaper>(`/api/public/news/p/${encodeURIComponent(code)}`);
   useEffect(() => { if (p) document.title = `${p.name} on UniteFix`; }, [p]);
-  if (loading) return <Shell><p className="py-20 text-center text-[#6B6358]">Loading…</p></Shell>;
+  const reader = useSignedIn("Sign in with your mobile number to follow this paper and read every edition, free.");
+  const signedIn = useSession();
+  const [following, setFollowing] = useState<boolean | null>(null);
+  useEffect(() => {
+    setFollowing(null);
+    if (!p || !signedIn || !reader.web) return;
+    let on = true;
+    newsApi<{ following: boolean }>(`/api/news/papers/${p.id}`).then(v => on && setFollowing(!!v?.following)).catch(() => null);
+    return () => { on = false; };
+  }, [p?.id, signedIn?.phone, reader.web]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (loading || !reader.ready) return <Shell><p className="py-20 text-center text-[#6B6358]">Loading…</p></Shell>;
   if (error || !p) return <Shell><Missing text="This paper is not on UniteFix." /></Shell>;
   const latest = p.editions[0];
   return (
@@ -166,9 +235,36 @@ function PaperPage({ code }: { code: string }) {
         </a>
       )}
       <div className="mt-5">
-        <InstallCard title={`Follow ${p.name} on UniteFix`} path={`news/p/${code}`}
-          body={<>Every edition in the app, free — with a notification the moment it comes out. {p.followers >= 25 ? <>{p.followers.toLocaleString("en-IN")} readers already follow.</> : null}</>} />
+        {reader.web ? (
+          <WebCard
+            title={`Follow ${p.name}`}
+            body={<>Every edition free, kept in your UniteFix account. {p.followers >= 25 ? <>{p.followers.toLocaleString("en-IN")} readers already follow.</> : null}</>}
+            action="Follow" busyLabel="Following…" error={reader.error}
+            done={following ? <p className="inline-flex min-h-[48px] items-center gap-2 rounded-lg bg-[#16130F]/5 px-4 text-base font-semibold">✓ You follow {p.name}</p> : undefined}
+            onAct={() => reader.run(async () => { const r = await newsApi<{ following: boolean }>(`/api/news/papers/${p.id}/follow`, { on: true, source: "web" }); setFollowing(!!r?.following); })}
+          />
+        ) : <InstallCard title={`Follow ${p.name} on UniteFix`} path={`news/p/${code}`}
+          body={<>Every edition in the app, free — with a notification the moment it comes out. {p.followers >= 25 ? <>{p.followers.toLocaleString("en-IN")} readers already follow.</> : null}</>} />}
       </div>
+      {reader.web && p.editions.length > 0 && (
+        <section className="mt-8">
+          <h2 className="border-b border-[#16130F]/20 pb-2 text-xs font-semibold uppercase tracking-[0.16em] text-[#6B6358]">Recent editions</h2>
+          <ul className="divide-y divide-[#16130F]/10">
+            {p.editions.slice(0, 10).map(ed => (
+              <li key={ed.id}>
+                <a href={ed.shareUrl} className="flex min-h-[56px] items-center justify-between gap-3 py-3">
+                  <span className="min-w-0">
+                    <span className="block font-semibold" style={serif}>{ed.editionDate === istToday() ? "Today" : longDay(ed.editionDate)}{ed.title !== "Main edition" ? ` · ${ed.title}` : ""}</span>
+                    {ed.headline && <span className="block truncate text-sm text-[#3D372F]">{ed.headline}</span>}
+                  </span>
+                  <span className="shrink-0 text-sm font-semibold text-[#A3271F]">Read ›</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {reader.dialog}
     </Shell>
   );
 }
@@ -222,9 +318,17 @@ function ReaderPage({ id }: { id: string }) {
       {mode === "book" ? "Scroll & zoom" : "Turn pages"}
     </button>
   );
-  if (mode === "book") return <BookView doc={doc} startPage={page} onPage={setPage} modeButton={modeButton} showPage={!inApp} />;
+  const top = inApp ? null : (
+    <div className="fixed inset-x-0 top-0 z-20 flex h-14 items-center gap-2 bg-[#2A2622]/95 px-2" style={{ paddingTop: "env(safe-area-inset-top, 0px)", height: "calc(env(safe-area-inset-top, 0px) + 56px)" }}>
+      <button type="button" onClick={() => (history.length > 1 ? history.back() : window.location.assign("https://unitefix.com"))} aria-label="Back"
+        className="inline-flex h-10 shrink-0 items-center gap-1 rounded-full px-3 text-sm font-medium text-white hover:bg-white/10">‹ <span className="hidden sm:inline">Back</span></button>
+      <WebAdBar editionId={id} />
+    </div>
+  );
+  if (mode === "book") return <>{top}<BookView doc={doc} startPage={page} onPage={setPage} modeButton={modeButton} showPage={!inApp} top={inApp ? 0 : 56} /></>;
   return (
-    <div className="min-h-screen bg-[#3A3631] pb-24">
+    <div className="min-h-screen bg-[#3A3631] pb-24" style={inApp ? undefined : { paddingTop: "calc(env(safe-area-inset-top, 0px) + 56px)" }}>
+      {top}
       <div className={zoom > 1 ? "overflow-x-auto" : ""}>
         <div className="mx-auto flex flex-col items-center gap-3 py-3" style={{ width: `${zoom * 100}%`, maxWidth: zoom > 1 ? "none" : 1100 }}>
           {Array.from({ length: doc.numPages }, (_, i) => <ReaderPageCanvas key={i} doc={doc} n={i + 1} zoom={zoom} onSeen={setPage} />)}
@@ -248,7 +352,7 @@ function ReaderPage({ id }: { id: string }) {
  * (drawing competes with the animation), and each picture is decoded before
  * it is shown, so nothing pops in mid-turn.
  */
-function BookView({ doc, startPage, onPage, modeButton, showPage }: { doc: any; startPage: number; onPage: (n: number) => void; modeButton: ReactNode; showPage: boolean }) {
+function BookView({ doc, startPage, onPage, modeButton, showPage, top = 0 }: { doc: any; startPage: number; onPage: (n: number) => void; modeButton: ReactNode; showPage: boolean; top?: number }) {
   const host = useRef<HTMLDivElement>(null);
   const flip = useRef<any>(null);
   const [current, setCurrent] = useState(startPage);
@@ -334,7 +438,7 @@ function BookView({ doc, startPage, onPage, modeButton, showPage }: { doc: any; 
   }, [doc]);
   return (
     <div className="flex min-h-screen flex-col bg-[#3A3631]">
-      <div ref={host} className="mx-auto w-full flex-1 overflow-hidden px-2 pt-2" style={{ height: "calc(100vh - 76px)", maxWidth: 1400 }} aria-label="Newspaper pages, swipe to turn" />
+      <div ref={host} className="mx-auto w-full flex-1 overflow-hidden px-2 pt-2" style={top ? { height: `calc(100vh - 76px - ${top}px - env(safe-area-inset-top, 0px))`, marginTop: `calc(${top}px + env(safe-area-inset-top, 0px))`, maxWidth: 1400 } : { height: "calc(100vh - 76px)", maxWidth: 1400 }} aria-label="Newspaper pages, swipe to turn" />
       <div className="fixed inset-x-0 bottom-0 z-10 flex items-center justify-center gap-2 bg-gradient-to-t from-black/70 to-transparent px-4 pt-6" style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 12px)" }}>
         <button type="button" aria-label="Previous page" disabled={!ready || current <= 1} onClick={() => flip.current?.flipPrev()} className="grid h-10 w-10 place-items-center rounded-full bg-black/60 text-xl text-white disabled:opacity-40">‹</button>
         {showPage && <span className="rounded-full bg-black/60 px-3 py-1.5 text-sm tabular-nums text-white">Page {current} of {doc.numPages}</span>}

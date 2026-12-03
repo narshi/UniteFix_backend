@@ -4064,7 +4064,7 @@ export type NewsEdition = typeof newsEditions.$inferSelect;
 export const newsFollows = pgTable("news_follows", {
   userId: integer("user_id").notNull().references(() => users.id, { onDelete: 'cascade' }),
   paperId: integer("paper_id").notNull().references(() => newsPapers.id, { onDelete: 'cascade' }),
-  source: text("source"),                                      // app | link | qr
+  source: text("source"),                                      // app | link | qr | web
   /** The reader keeps the paper's editions but not its breaking-news alerts. */
   alertsMuted: boolean("alerts_muted").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
