@@ -7,10 +7,14 @@
  * charging twice. Stock is held while the customer pays; closing the payment
  * sheet gives it back at once. If confirming the payment fails on the way back,
  * the app asks the server, which may already have the order from Razorpay.
+ *
+ * The address form stays above the keyboard on Android too (useKeyboardScroll):
+ * the focused field scrolls into view, Next moves down the form, and the Pay
+ * bar steps aside while typing.
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, Modal, FlatList, ActivityIndicator, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import React, { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, Modal, FlatList, ActivityIndicator, Alert, Keyboard } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
@@ -27,6 +31,7 @@ import { getApiErrorMessage } from '../../api/client';
 import { openRazorpayCheckout } from '../../services/razorpay';
 import { useAuthStore } from '../../stores/auth.store';
 import { ProductImage, rupees } from './parts';
+import { useKeyboardScroll } from '../../hooks/useKeyboardScroll';
 
 type Props = NativeStackScreenProps<any, 'Checkout'>;
 const SHIP_KEY = 'shop_ship_to';
@@ -48,6 +53,16 @@ export function CheckoutScreen({ navigation, route }: Props) {
     const [pinNote, setPinNote] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const keyRef = useRef(newKey());
+    const kb = useKeyboardScroll();
+    const refs = { name: useRef<TextInput>(null), phone: useRef<TextInput>(null), line1: useRef<TextInput>(null), line2: useRef<TextInput>(null), city: useRef<TextInput>(null), pincode: useRef<TextInput>(null) };
+    /** Props that keep a field in view and make the keyboard's Next go to the following one. */
+    const field = (k: keyof typeof refs, next?: keyof typeof refs) => ({
+        ref: refs[k],
+        onFocus: () => kb.focus(refs[k].current),
+        returnKeyType: next ? 'next' as const : 'done' as const,
+        submitBehavior: next ? 'submit' as const : 'blurAndSubmit' as const,
+        onSubmitEditing: () => (next ? refs[next].current?.focus() : Keyboard.dismiss()),
+    });
 
     // The last address used, so a returning customer does not type it again.
     useEffect(() => {
@@ -156,18 +171,18 @@ export function CheckoutScreen({ navigation, route }: Props) {
     const p = preview.data;
 
     return (
-        <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={styles.screen}>
             <ScreenHeader title="Checkout" onBack={() => navigation.goBack()} />
-            <ScrollView contentContainerStyle={{ padding: spacing.base, gap: spacing.md, paddingBottom: 180 }} keyboardShouldPersistTaps="handled">
+            <ScrollView {...kb.scrollProps} contentContainerStyle={{ padding: spacing.base, gap: spacing.md, paddingBottom: kb.open ? kb.height + spacing.xl : 180 }}>
                 <View style={styles.card}>
                     <Text style={styles.cardTitle}>Deliver to</Text>
-                    <Field label="Full name" value={ship.name} onChange={set('name')} autoComplete="name" />
-                    <Field label="Mobile number" value={ship.phone} onChange={v => set('phone')(v.replace(/\D/g, '').slice(0, 10))} keyboardType="phone-pad" autoComplete="tel" />
-                    <Field label="House, building, street" value={ship.line1} onChange={set('line1')} autoComplete="street-address" />
-                    <Field label="Area, landmark (optional)" value={ship.line2 ?? ''} onChange={set('line2')} />
+                    <Field label="Full name" value={ship.name} onChange={set('name')} autoComplete="name" {...field('name', 'phone')} />
+                    <Field label="Mobile number" value={ship.phone} onChange={v => set('phone')(v.replace(/\D/g, '').slice(0, 10))} keyboardType="phone-pad" autoComplete="tel" {...field('phone', 'line1')} />
+                    <Field label="House, building, street" value={ship.line1} onChange={set('line1')} autoComplete="street-address" {...field('line1', 'line2')} />
+                    <Field label="Area, landmark (optional)" value={ship.line2 ?? ''} onChange={set('line2')} {...field('line2', 'city')} />
                     <View style={styles.twoCol}>
-                        <View style={{ flex: 1 }}><Field label="City / town" value={ship.city} onChange={set('city')} /></View>
-                        <View style={{ flex: 1 }}><Field label="Pincode" value={ship.pincode} onChange={v => set('pincode')(v.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" autoComplete="postal-code" /></View>
+                        <View style={{ flex: 1 }}><Field label="City / town" value={ship.city} onChange={set('city')} {...field('city', 'pincode')} /></View>
+                        <View style={{ flex: 1 }}><Field label="Pincode" value={ship.pincode} onChange={v => set('pincode')(v.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" autoComplete="postal-code" {...field('pincode')} /></View>
                     </View>
                     {!!pinNote && <Text style={{ ...typography.caption, color: colors.error, marginBottom: spacing.sm }}>{pinNote}</Text>}
                     <Text style={styles.fieldLabel}>State</Text>
@@ -209,9 +224,12 @@ export function CheckoutScreen({ navigation, route }: Props) {
                 </View>
             </ScrollView>
 
-            <View style={[styles.bar, { paddingBottom: bottomBar }]}>
-                <Button title={busy ? 'Placing your order…' : `Pay ${rupees(p.total)}`} onPress={place} loading={busy} disabled={busy || p.stockIssues.length > 0} />
-            </View>
+            {/* Out of the way while typing, so the form has the room above the keyboard. */}
+            {!kb.open && (
+                <View style={[styles.bar, { paddingBottom: bottomBar }]}>
+                    <Button title={busy ? 'Placing your order…' : `Pay ${rupees(p.total)}`} onPress={place} loading={busy} disabled={busy || p.stockIssues.length > 0} />
+                </View>
+            )}
 
             <Modal visible={pickState} animationType="slide" onRequestClose={() => setPickState(false)}>
                 <View style={[styles.screen, { paddingTop: spacing['3xl'] }]}>
@@ -227,18 +245,22 @@ export function CheckoutScreen({ navigation, route }: Props) {
                     />
                 </View>
             </Modal>
-        </KeyboardAvoidingView>
-    );
-}
-
-function Field({ label, value, onChange, keyboardType, autoComplete }: { label: string; value: string; onChange: (v: string) => void; keyboardType?: any; autoComplete?: any }) {
-    return (
-        <View style={{ gap: 4 }}>
-            <Text style={styles.fieldLabel}>{label}</Text>
-            <TextInput style={styles.input} value={value} onChangeText={onChange} keyboardType={keyboardType} autoComplete={autoComplete} placeholderTextColor={colors.textTertiary} accessibilityLabel={label} />
         </View>
     );
 }
+
+type FieldProps = {
+    label: string; value: string; onChange: (v: string) => void; keyboardType?: any; autoComplete?: any;
+    onFocus?: () => void; returnKeyType?: 'next' | 'done'; submitBehavior?: 'submit' | 'blurAndSubmit'; onSubmitEditing?: () => void;
+};
+const Field = forwardRef<TextInput, FieldProps>(function Field({ label, value, onChange, ...input }, ref) {
+    return (
+        <View style={{ gap: 4 }}>
+            <Text style={styles.fieldLabel}>{label}</Text>
+            <TextInput ref={ref} style={styles.input} value={value} onChangeText={onChange} placeholderTextColor={colors.textTertiary} accessibilityLabel={label} {...input} />
+        </View>
+    );
+});
 
 const styles = StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.surface },
