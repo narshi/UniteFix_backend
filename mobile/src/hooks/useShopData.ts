@@ -15,7 +15,14 @@ export const shopKeys = {
     preview: (src: CheckoutSource) => ['shop', 'preview', src] as const,
     orders: (status: string) => ['shop', 'orders', status] as const,
     order: (id: number) => ['shop', 'order', id] as const,
+    addresses: ['shop', 'addresses'] as const,
 };
+
+/** The customer's saved delivery addresses (on the account). */
+export function useShopAddresses() {
+    const signedIn = useAuthStore(s => s.isAuthenticated);
+    return useQuery({ queryKey: shopKeys.addresses, queryFn: shopApi.addresses, enabled: signedIn, staleTime: 60_000 });
+}
 
 export function useStoreCategories() {
     return useQuery({ queryKey: shopKeys.categories, queryFn: shopApi.categories, staleTime: 5 * 60_000 });

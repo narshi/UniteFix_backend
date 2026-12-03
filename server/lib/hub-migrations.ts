@@ -2025,6 +2025,25 @@ const BLOCKS: Array<[string, string]> = [
       ALTER TABLE news_editions ADD COLUMN IF NOT EXISTS release_at TIMESTAMP;
       CREATE INDEX IF NOT EXISTS news_editions_release_idx ON news_editions(release_at) WHERE status = 'scheduled';
     `],
+    // Shop: delivery addresses saved on the customer's account. Additive only.
+    ['store: saved delivery addresses', `
+      CREATE TABLE IF NOT EXISTS store_addresses (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        label TEXT,
+        name TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        line1 TEXT NOT NULL,
+        line2 TEXT,
+        city TEXT NOT NULL,
+        pincode TEXT NOT NULL,
+        state_code TEXT NOT NULL,
+        last_used_at TIMESTAMP,
+        created_at TIMESTAMP DEFAULT NOW(),
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS store_addresses_user_idx ON store_addresses(user_id);
+    `],
 ];
 
 export async function runHubMigrations(client: PoolClient): Promise<void> {

@@ -31,6 +31,7 @@ import { StoreParcels } from '../services/store/parcels.service';
 import { IndiaPost } from '../services/store/india-post.service';
 import logger from '../lib/logger';
 import { publicAppUrl } from '../lib/public-url';
+import { StoreAddresses } from '../services/store/addresses.service';
 
 /** What a booking request may carry (staff and partners alike). */
 export const indiaPostBooking = z.object({
@@ -134,6 +135,24 @@ export function registerStoreRoutes(app: Express) {
             res.status(data.replay ? 200 : 201).json({ success: true, data });
         } catch (e) { hubError(e, res, next); }
     });
+    // ── Saved delivery addresses (on the account) ──
+    const address = shipTo.extend({ label: z.string().trim().max(30).nullish() });
+    app.get('/api/store/addresses', authenticateToken, async (req, res, next) => {
+        try { res.json({ success: true, data: await StoreAddresses.list(uid(req)) }); } catch (e) { hubError(e, res, next); }
+    });
+    app.post('/api/store/addresses', mobileLimiter, authenticateToken, async (req, res, next) => {
+        try { res.status(201).json({ success: true, data: await StoreAddresses.save(uid(req), null, parse(address, req.body)) }); } catch (e) { hubError(e, res, next); }
+    });
+    app.put('/api/store/addresses/:id', mobileLimiter, authenticateToken, async (req, res, next) => {
+        try { res.json({ success: true, data: await StoreAddresses.save(uid(req), num(req.params.id) ?? -1, parse(address, req.body)) }); } catch (e) { hubError(e, res, next); }
+    });
+    app.post('/api/store/addresses/:id/used', authenticateToken, async (req, res, next) => {
+        try { res.json({ success: true, data: await StoreAddresses.used(uid(req), num(req.params.id) ?? -1) }); } catch (e) { hubError(e, res, next); }
+    });
+    app.delete('/api/store/addresses/:id', authenticateToken, async (req, res, next) => {
+        try { await StoreAddresses.remove(uid(req), num(req.params.id) ?? -1); res.json({ success: true, message: 'Address removed.' }); } catch (e) { hubError(e, res, next); }
+    });
+
     app.get('/api/store/checkout/:id', authenticateToken, async (req, res, next) => {
         try { res.json({ success: true, data: await StoreCheckout.status(uid(req), Number(req.params.id)) }); } catch (e) { hubError(e, res, next); }
     });

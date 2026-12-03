@@ -45,6 +45,8 @@ export interface CheckoutSummary { total: number; tax: number; savings: number; 
 export interface Preview extends CheckoutSummary { stockIssues: string[]; multipleParcels: boolean }
 
 export interface ShipTo { name: string; phone: string; line1: string; line2?: string | null; city: string; pincode: string; stateCode: string }
+/** A delivery address saved on the account, most recently used first. */
+export interface SavedShipTo extends ShipTo { id: number; label: string | null; lastUsedAt: string | null }
 
 export interface StartedCheckout extends CheckoutSummary {
     checkoutId: number; status: string; replay: boolean; expiresAt: string | null;
@@ -101,6 +103,13 @@ export const shopApi = {
     mockPay: (checkoutId: number) => apiClient.post<Ok<PayResult>>(`/api/store/checkout/${checkoutId}/mock-pay`, {}).then(r => r.data.data),
     abandon: (checkoutId: number) => apiClient.post(`/api/store/checkout/${checkoutId}/abandon`, {}),
     checkoutStatus: (checkoutId: number) => apiClient.get<Ok<CheckoutStatus>>(`/api/store/checkout/${checkoutId}`).then(r => r.data.data),
+
+    addresses: () => apiClient.get<Ok<SavedShipTo[]>>('/api/store/addresses').then(r => r.data.data),
+    /** Adds it (an identical one already saved is reused) or, with an id, changes it. */
+    saveAddress: (a: ShipTo & { label?: string | null }, id?: number) =>
+        (id ? apiClient.put<Ok<SavedShipTo>>(`/api/store/addresses/${id}`, a) : apiClient.post<Ok<SavedShipTo>>('/api/store/addresses', a)).then(r => r.data.data),
+    addressUsed: (id: number) => apiClient.post(`/api/store/addresses/${id}/used`, {}).then(r => r.data),
+    removeAddress: (id: number) => apiClient.delete(`/api/store/addresses/${id}`).then(r => r.data),
 
     orders: (q: { status?: 'open' | 'done' | 'all'; page?: number }) =>
         apiClient.get<Ok<{ items: StoreOrder[]; page: number; hasMore: boolean }>>('/api/store/orders', { params: q }).then(r => r.data.data),

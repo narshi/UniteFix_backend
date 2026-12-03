@@ -8,25 +8,30 @@
  * sheet gives it back at once. If confirming the payment fails on the way back,
  * the app asks the server, which may already have the order from Razorpay.
  *
+ * Addresses are saved on the account (several, most recently used first):
+ * checkout opens with the last one used, "Change" picks, edits or removes
+ * one, and a new address is saved for next time unless switched off.
+ *
  * The address form stays above the keyboard on Android too (useKeyboardScroll):
  * the focused field scrolls into view, Next moves down the form, and the Pay
  * bar steps aside while typing.
  */
 
-import React, { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, Modal, FlatList, ActivityIndicator, Alert, Keyboard } from 'react-native';
+import React, { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, Modal, FlatList, ActivityIndicator, Alert, Keyboard, Switch } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import axios from 'axios';
-import { ChevronDown, Package, ShieldCheck } from 'lucide-react-native';
+import { ChevronDown, Package, ShieldCheck, MapPin, Plus, Pencil, Trash2, Check, X } from 'lucide-react-native';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing, radii, shadows } from '../../theme/spacing';
 import { useScreenInsets } from '../../theme/layout';
 import { Button, ScreenHeader, EmptyState } from '../../components/ui';
-import { useCheckoutPreview, useRefreshShop } from '../../hooks/useShopData';
-import { shopApi, STATES, type CheckoutSource, type PayResult, type ShipTo } from '../../api/shop.api';
+import { useCheckoutPreview, useRefreshShop, useShopAddresses, shopKeys } from '../../hooks/useShopData';
+import { shopApi, STATES, type CheckoutSource, type PayResult, type ShipTo, type SavedShipTo } from '../../api/shop.api';
 import { getApiErrorMessage } from '../../api/client';
 import { openRazorpayCheckout } from '../../services/razorpay';
 import { useAuthStore } from '../../stores/auth.store';
@@ -48,7 +53,19 @@ export function CheckoutScreen({ navigation, route }: Props) {
         [route.params],
     );
     const preview = useCheckoutPreview(src);
-    const [ship, setShip] = useState<ShipTo>({ name: (user as any)?.username ?? '', phone: String((user as any)?.phone ?? '').replace(/\D/g, '').slice(-10), line1: '', line2: '', city: '', pincode: '', stateCode: '29' });
+    const blank = (): ShipTo => ({ name: (user as any)?.username ?? '', phone: String((user as any)?.phone ?? '').replace(/\D/g, '').slice(-10), line1: '', line2: '', city: '', pincode: '', stateCode: '29' });
+    const [ship, setShip] = useState<ShipTo>(blank);
+    const qc = useQueryClient();
+    const saved = useShopAddresses();
+    const list = saved.data ?? [];
+    // 'saved': one of the account's addresses is chosen; 'form': typing a new one or changing one.
+    const [mode, setMode] = useState<'saved' | 'form'>('form');
+    const [chosenId, setChosenId] = useState<number | null>(null);
+    const [editingId, setEditingId] = useState<number | null>(null);
+    const [label, setLabel] = useState<string | null>('Home');
+    const [saveIt, setSaveIt] = useState(true);
+    const [picking, setPicking] = useState(false);
+    const inited = useRef(false);
     const [pickState, setPickState] = useState(false);
     const [pinNote, setPinNote] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
@@ -64,10 +81,32 @@ export function CheckoutScreen({ navigation, route }: Props) {
         onSubmitEditing: () => (next ? refs[next].current?.focus() : Keyboard.dismiss()),
     });
 
-    // The last address used, so a returning customer does not type it again.
-    useEffect(() => {
+    const toShip = (a: SavedShipTo): ShipTo => ({ name: a.name, phone: a.phone, line1: a.line1, line2: a.line2 ?? '', city: a.city, pincode: a.pincode, stateCode: a.stateCode });
+    const choose = (a: SavedShipTo) => { setShip(toShip(a)); setChosenId(a.id); setEditingId(null); setMode('saved'); };
+
+    // Open with the address used last: the account's, else the one remembered on this phone.
+    // Before the first paint, so the form never flashes up first.
+    useLayoutEffect(() => {
+        if (inited.current || (!saved.isFetched && !saved.isError)) return;
+        inited.current = true;
+        if (list.length) { choose(list[0]); return; }
+        setLabel('Home');
         SecureStore.getItemAsync(SHIP_KEY).then(raw => { if (raw) setShip(s => ({ ...s, ...JSON.parse(raw) })); }).catch(() => null);
-    }, []);
+    }, [saved.isFetched, saved.isError]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    const newAddress = () => { setShip(blank()); setEditingId(null); setLabel(list.some(a => a.label === 'Home') ? null : 'Home'); setSaveIt(true); setMode('form'); setPicking(false); };
+    const editAddress = (a: SavedShipTo) => { setShip(toShip(a)); setEditingId(a.id); setChosenId(a.id); setLabel(a.label); setSaveIt(true); setMode('form'); setPicking(false); };
+    const removeAddress = (a: SavedShipTo) => Alert.alert('Remove this address?', `${a.label ? `${a.label}: ` : ''}${a.line1}, ${a.city}`, [
+        { text: 'Keep', style: 'cancel' },
+        { text: 'Remove', style: 'destructive', onPress: async () => {
+            try {
+                await shopApi.removeAddress(a.id);
+                const left = list.filter(x => x.id !== a.id);
+                qc.setQueryData(shopKeys.addresses, left);
+                if (chosenId === a.id) { if (left.length) choose(left[0]); else newAddress(); }
+            } catch (e) { Alert.alert('Not removed', getApiErrorMessage(e)); }
+        } },
+    ]);
 
     const set = (k: keyof ShipTo) => (v: string) => setShip(s => ({ ...s, [k]: v }));
 
@@ -112,11 +151,20 @@ export function CheckoutScreen({ navigation, route }: Props) {
     };
 
     const place = async () => {
-        if (missing) { Alert.alert('Delivery address', `Add ${missing}.`); return; }
+        if (missing) {
+            // A saved address missing something opens for editing.
+            if (mode === 'saved') { const a = list.find(x => x.id === chosenId); if (a) editAddress(a); }
+            Alert.alert('Delivery address', `Add ${missing}.`); return;
+        }
         if (busy) return;
         setBusy(true);
         try {
             SecureStore.setItemAsync(SHIP_KEY, JSON.stringify(ship)).catch(() => null);
+            // On the account for next time; the order never waits on it or fails because of it.
+            const remember = mode === 'saved' && chosenId
+                ? shopApi.addressUsed(chosenId)
+                : saveIt ? shopApi.saveAddress({ ...ship, label }, editingId ?? undefined).then(a => shopApi.addressUsed(a.id)) : null;
+            remember?.then(() => qc.invalidateQueries({ queryKey: shopKeys.addresses })).catch(() => null);
             let started;
             try {
                 started = await shopApi.startCheckout(src, ship, keyRef.current);
@@ -159,7 +207,7 @@ export function CheckoutScreen({ navigation, route }: Props) {
         }
     };
 
-    if (preview.isLoading) return <View style={styles.center}><ActivityIndicator color={colors.primary} /></View>;
+    if (preview.isLoading || (saved.isLoading && !inited.current)) return <View style={styles.center}><ActivityIndicator color={colors.primary} /></View>;
     if (preview.isError || !preview.data) {
         return (
             <View style={styles.screen}>
@@ -174,8 +222,26 @@ export function CheckoutScreen({ navigation, route }: Props) {
         <View style={styles.screen}>
             <ScreenHeader title="Checkout" onBack={() => navigation.goBack()} />
             <ScrollView {...kb.scrollProps} contentContainerStyle={{ padding: spacing.base, gap: spacing.md, paddingBottom: kb.open ? kb.height + spacing.xl : 180 }}>
+                {mode === 'saved' ? (
+                    <View style={styles.card}>
+                        <View style={styles.cardHead}>
+                            <Text style={styles.cardTitle}>Deliver to</Text>
+                            <TouchableOpacity onPress={() => setPicking(true)} style={styles.linkBtn} accessibilityRole="button" accessibilityLabel="Change the delivery address" hitSlop={8}>
+                                <Text style={styles.link}>Change</Text>
+                            </TouchableOpacity>
+                        </View>
+                        <AddressLines a={{ ...ship, label: list.find(x => x.id === chosenId)?.label ?? null }} />
+                    </View>
+                ) : (
                 <View style={styles.card}>
-                    <Text style={styles.cardTitle}>Deliver to</Text>
+                    <View style={styles.cardHead}>
+                        <Text style={styles.cardTitle}>{editingId ? 'Change address' : list.length ? 'New address' : 'Deliver to'}</Text>
+                        {list.length > 0 && (
+                            <TouchableOpacity onPress={() => setPicking(true)} style={styles.linkBtn} accessibilityRole="button" hitSlop={8}>
+                                <Text style={styles.link}>Saved addresses</Text>
+                            </TouchableOpacity>
+                        )}
+                    </View>
                     <Field label="Full name" value={ship.name} onChange={set('name')} autoComplete="name" {...field('name', 'phone')} />
                     <Field label="Mobile number" value={ship.phone} onChange={v => set('phone')(v.replace(/\D/g, '').slice(0, 10))} keyboardType="phone-pad" autoComplete="tel" {...field('phone', 'line1')} />
                     <Field label="House, building, street" value={ship.line1} onChange={set('line1')} autoComplete="street-address" {...field('line1', 'line2')} />
@@ -190,7 +256,33 @@ export function CheckoutScreen({ navigation, route }: Props) {
                         <Text style={styles.selectText}>{state?.name ?? 'Choose the state'}</Text>
                         <ChevronDown size={18} color={colors.textTertiary} />
                     </TouchableOpacity>
+                    <View style={styles.saveRow}>
+                        <View style={{ flex: 1 }}>
+                            <Text style={styles.saveTitle}>{editingId ? 'Update my saved address' : 'Save for next time'}</Text>
+                            <Text style={styles.meta}>Kept on your UniteFix account</Text>
+                        </View>
+                        <Switch value={saveIt} onValueChange={setSaveIt} trackColor={{ true: colors.primary, false: colors.border }} thumbColor={colors.background} accessibilityLabel="Save this address for next time" />
+                    </View>
+                    {saveIt && (
+                        <View style={styles.labels} accessibilityRole="radiogroup" accessibilityLabel="Name this address">
+                            {['Home', 'Work', 'Other'].map(l => {
+                                const on = (label ?? 'Other') === l;
+                                return (
+                                    <TouchableOpacity key={l} style={[styles.chip, on && styles.chipOn]} onPress={() => setLabel(l === 'Other' ? null : l)} accessibilityRole="radio" accessibilityState={{ checked: on }}>
+                                        {on && <Check size={14} color={colors.primary} />}
+                                        <Text style={[styles.chipText, on && styles.chipTextOn]}>{l}</Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </View>
+                    )}
+                    {list.length > 0 && editingId == null && (
+                        <TouchableOpacity onPress={() => { const a = list.find(x => x.id === chosenId) ?? list[0]; choose(a); }} style={{ alignSelf: 'flex-start' }} accessibilityRole="button">
+                            <Text style={styles.link}>Cancel — use a saved address</Text>
+                        </TouchableOpacity>
+                    )}
                 </View>
+                )}
 
                 <View style={styles.card}>
                     <Text style={styles.cardTitle}>Order summary</Text>
@@ -231,6 +323,37 @@ export function CheckoutScreen({ navigation, route }: Props) {
                 </View>
             )}
 
+            <Modal visible={picking} transparent animationType="slide" onRequestClose={() => setPicking(false)} statusBarTranslucent>
+                <View style={styles.sheetWrap}>
+                    <TouchableOpacity style={StyleSheet.absoluteFill} onPress={() => setPicking(false)} accessibilityLabel="Close" />
+                    <View style={[styles.sheet, { paddingBottom: bottomBar + spacing.base }]}>
+                        <View style={styles.sheetHead}>
+                            <Text style={styles.cardTitle}>Delivery address</Text>
+                            <TouchableOpacity onPress={() => setPicking(false)} accessibilityLabel="Close" hitSlop={8}><X size={20} color={colors.textSecondary} /></TouchableOpacity>
+                        </View>
+                        <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: spacing.sm }}>
+                            {list.map(a => {
+                                const on = mode === 'saved' && chosenId === a.id;
+                                return (
+                                    <TouchableOpacity key={a.id} style={[styles.addrRow, on && styles.addrRowOn]} onPress={() => { choose(a); setPicking(false); }} accessibilityRole="radio" accessibilityState={{ checked: on }}>
+                                        <View style={[styles.radio, on && styles.radioOn]}>{on && <View style={styles.radioDot} />}</View>
+                                        <View style={{ flex: 1 }}><AddressLines a={a} compact /></View>
+                                        <View style={styles.rowActions}>
+                                            <TouchableOpacity onPress={() => editAddress(a)} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel={`Edit ${a.label ?? a.line1}`} hitSlop={6}><Pencil size={16} color={colors.textSecondary} /></TouchableOpacity>
+                                            <TouchableOpacity onPress={() => removeAddress(a)} style={styles.iconBtn} accessibilityRole="button" accessibilityLabel={`Remove ${a.label ?? a.line1}`} hitSlop={6}><Trash2 size={16} color={colors.error} /></TouchableOpacity>
+                                        </View>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </ScrollView>
+                        <TouchableOpacity style={styles.addBtn} onPress={newAddress} accessibilityRole="button">
+                            <Plus size={18} color={colors.primary} />
+                            <Text style={styles.addText}>Add a new address</Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
+
             <Modal visible={pickState} animationType="slide" onRequestClose={() => setPickState(false)}>
                 <View style={[styles.screen, { paddingTop: spacing['3xl'] }]}>
                     <Text style={[styles.cardTitle, { paddingHorizontal: spacing.base, paddingBottom: spacing.sm }]}>Choose the state</Text>
@@ -245,6 +368,23 @@ export function CheckoutScreen({ navigation, route }: Props) {
                     />
                 </View>
             </Modal>
+        </View>
+    );
+}
+
+/** An address as it goes on the parcel. */
+function AddressLines({ a, compact }: { a: ShipTo & { label?: string | null }; compact?: boolean }) {
+    const st = STATES.find(x => x.code === a.stateCode)?.name;
+    return (
+        <View style={{ gap: 2 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+                {!compact && <MapPin size={16} color={colors.primary} />}
+                {!!a.label && <Text style={styles.tag}>{a.label}</Text>}
+                <Text style={styles.addrName} numberOfLines={1}>{a.name}</Text>
+            </View>
+            <Text style={styles.addrText} numberOfLines={compact ? 2 : 3}>{[a.line1, a.line2].filter(Boolean).join(', ')}</Text>
+            <Text style={styles.addrText} numberOfLines={1}>{a.city} – {a.pincode}{st ? `, ${st}` : ''}</Text>
+            {!compact && <Text style={styles.meta}>Mobile {a.phone}</Text>}
         </View>
     );
 }
@@ -267,6 +407,31 @@ const styles = StyleSheet.create({
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
     card: { backgroundColor: colors.background, borderRadius: radii.lg, padding: spacing.base, gap: spacing.sm, borderWidth: 1, borderColor: colors.divider },
     cardTitle: { ...typography.h4, color: colors.textPrimary },
+    cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+    linkBtn: { minHeight: 32, justifyContent: 'center' },
+    link: { ...typography.captionMedium, fontWeight: '700', color: colors.primary },
+    tag: { ...typography.small, fontWeight: '700', color: colors.primary, backgroundColor: colors.primarySurface, paddingHorizontal: 8, paddingVertical: 2, borderRadius: radii.sm, overflow: 'hidden' },
+    addrName: { ...typography.bodySemibold, color: colors.textPrimary, flexShrink: 1 },
+    addrText: { ...typography.body, color: colors.textSecondary },
+    saveRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.sm, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.divider },
+    saveTitle: { ...typography.bodyMedium, color: colors.textPrimary },
+    labels: { flexDirection: 'row', gap: spacing.sm },
+    chip: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 36, paddingHorizontal: spacing.md, borderRadius: radii.full, borderWidth: 1, borderColor: colors.border },
+    chipOn: { borderColor: colors.primary, backgroundColor: colors.primarySurface },
+    chipText: { ...typography.captionMedium, color: colors.textSecondary },
+    chipTextOn: { color: colors.primary, fontWeight: '700' },
+    sheetWrap: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim },
+    sheet: { backgroundColor: colors.background, borderTopLeftRadius: radii['2xl'], borderTopRightRadius: radii['2xl'], padding: spacing.base, gap: spacing.md },
+    sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    addrRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.border },
+    addrRowOn: { borderColor: colors.primary, backgroundColor: colors.primarySurface },
+    radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+    radioOn: { borderColor: colors.primary },
+    radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary },
+    rowActions: { gap: spacing.xs },
+    iconBtn: { width: 36, height: 36, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
+    addBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, height: 48, borderRadius: radii.md, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.primary },
+    addText: { ...typography.bodySemibold, color: colors.primary },
     fieldLabel: { ...typography.captionMedium, color: colors.textSecondary },
     input: { borderWidth: 1, borderColor: colors.border, borderRadius: radii.md, paddingHorizontal: spacing.md, height: 44, ...typography.body, color: colors.textPrimary },
     twoCol: { flexDirection: 'row', gap: spacing.md },

@@ -3564,6 +3564,26 @@ export const marketCheckouts = pgTable("market_checkouts", {
 });
 
 /**
+ * A customer's Shop delivery addresses (StoreAddresses): full postal
+ * addresses for the invoice and the parcel label, most recently used first.
+ */
+export const storeAddresses = pgTable("store_addresses", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: 'cascade' }),
+  label: text("label"),                                     // Home | Work | anything short
+  name: text("name").notNull(),
+  phone: text("phone").notNull(),
+  line1: text("line1").notNull(),
+  line2: text("line2"),
+  city: text("city").notNull(),
+  pincode: text("pincode").notNull(),
+  stateCode: text("state_code").notNull(),
+  lastUsedAt: timestamp("last_used_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (t) => ({ userIdx: index("store_addresses_user_idx").on(t.userId) }));
+
+/**
  * Store v2 cart: one row per product (and variant) per customer. The price
  * seen is kept only to say "the price changed"; checkout always re-prices.
  */
