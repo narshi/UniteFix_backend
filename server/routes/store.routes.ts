@@ -316,6 +316,13 @@ export function registerStoreRoutes(app: Express) {
             res.json({ success: true, message: active ? 'Range in use.' : 'Range paused.' });
         } catch (e) { hubError(e, res, next); }
     });
+    app.post('/api/admin/store/shipping/test-connection', authenticateAdmin, async (req, res, next) => {
+        try {
+            const r = await IndiaPost.testConnection();
+            await recordAudit({ entityType: 'store_shipping', entityId: 0, action: 'india_post_connection_tested', changedBy: (req as any).admin.userId, metadata: { verdict: r.verdict, ip: r.outboundIp, base: r.base } });
+            res.json({ success: true, data: r });
+        } catch (e) { hubError(e, res, next); }
+    });
     app.post('/api/admin/store/shipping/sync', authenticateAdmin, async (_req, res, next) => {
         try { const r = await StoreParcels.syncTracking(); res.json({ success: true, message: `Checked ${r.checked} parcel(s); ${r.updated} updated.`, data: r }); } catch (e) { hubError(e, res, next); }
     });

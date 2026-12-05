@@ -182,6 +182,80 @@ export class IndiaPost {
         return this.http;
     }
 
+    /**
+     * "Test connection" (admin): from this server, through the same proxy the
+     * real calls use — which IP India Post sees, whether its firewall lets this
+     * server in, and whether the login is accepted. Uses the credentials on the
+     * server even before INDIA_POST_MODE=live, so they can be checked first.
+     * Never returns the token or the password.
+     */
+    static async testConnection() {
+        const proxyUrl = process.env.INDIA_POST_PROXY_URL ? new URL(process.env.INDIA_POST_PROXY_URL) : null;
+        const proxy = proxyUrl ? { protocol: proxyUrl.protocol.replace(':', ''), host: proxyUrl.hostname, port: Number(proxyUrl.port || (proxyUrl.protocol === 'https:' ? 443 : 80)), auth: proxyUrl.username ? { username: decodeURIComponent(proxyUrl.username), password: decodeURIComponent(proxyUrl.password) } : undefined } : undefined;
+        const http = axios.create({ timeout: 20_000, proxy, validateStatus: () => true });
+        const hasCreds = !!(process.env.INDIA_POST_USERNAME && process.env.INDIA_POST_PASSWORD);
+        const out = {
+            at: new Date().toISOString(), mode: this.mode(), base: this.base(), viaProxy: !!proxyUrl,
+            username: process.env.INDIA_POST_USERNAME ? `…${process.env.INDIA_POST_USERNAME.slice(-4)}` : null,
+            customerId: process.env.INDIA_POST_CUSTOMER_ID ? `…${process.env.INDIA_POST_CUSTOMER_ID.slice(-4)}` : null,
+            outboundIp: null as string | null,
+            reachable: false, network: null as string | null,
+            login: { tried: false, ok: false, ms: null as number | null, message: null as string | null, expiresIn: null as number | null },
+            verdict: 'unreachable' as 'ok' | 'blocked' | 'credentials' | 'not_configured' | 'unreachable',
+            advice: '',
+        };
+        // The address India Post's firewall sees for this server.
+        try { const r = await http.get('https://api.ipify.org?format=json'); out.outboundIp = r.data?.ip ?? null; } catch { /* reported as unknown */ }
+
+        const netWord = (e: any) => {
+            const c = String(e?.code ?? '');
+            if (c === 'ECONNRESET' || /socket hang up|handshake/i.test(e?.message ?? '')) return 'India Post closed the connection during the secure handshake — this server\'s IP is not on its allow-list.';
+            if (c === 'ECONNABORTED' || c === 'ETIMEDOUT') return 'India Post did not answer in 20 seconds.';
+            if (c === 'ENOTFOUND' || c === 'EAI_AGAIN') return 'The India Post address could not be found (check INDIA_POST_BASE_URL).';
+            if (c === 'ECONNREFUSED') return 'India Post refused the connection.';
+            return `Could not connect (${c || e?.message || 'unknown error'}).`;
+        };
+        try {
+            const t0 = Date.now();
+            if (hasCreds) {
+                out.login.tried = true;
+                const r = await http.post(`${this.base()}/v1/access/login`, { username: process.env.INDIA_POST_USERNAME, password: process.env.INDIA_POST_PASSWORD }, { headers: { 'Content-Type': 'application/json' } });
+                out.reachable = true;
+                out.login.ms = Date.now() - t0;
+                const tok = r.data?.data?.access_token;
+                out.login.ok = !!(r.data?.success && tok);
+                out.login.expiresIn = out.login.ok ? Number(r.data.data.expires_in) || null : null;
+                const m = r.data && typeof r.data === 'object' ? (r.data.message || (Array.isArray(r.data.errors) ? r.data.errors.map((x: any) => x?.msg ?? x).join('; ') : '')) : '';
+                out.login.message = out.login.ok ? 'Signed in.' : `HTTP ${r.status}${m ? `: ${String(m).slice(0, 200)}` : ''}`;
+            } else {
+                // No credentials yet: still find out whether the firewall lets this server in.
+                await http.get(`${this.base()}/`);
+                out.reachable = true;
+            }
+        } catch (e: any) { out.network = netWord(e); }
+
+        if (!out.reachable) {
+            out.verdict = out.network?.includes('allow-list') ? 'blocked' : 'unreachable';
+            out.advice = out.verdict === 'blocked'
+                ? `Ask India Post to allow this server's IP${out.outboundIp ? ` (${out.outboundIp})` : ''}${process.env.INDIA_POST_PROXY_URL ? ' — the proxy\'s address' : ' and the other outbound IPs Render lists for this service (Settings → Outbound IPs)'}.`
+                : 'Check INDIA_POST_BASE_URL and try again; if it keeps failing, India Post\'s system may be down.';
+        } else if (!hasCreds) {
+            out.verdict = 'not_configured';
+            out.advice = 'India Post lets this server in. Set INDIA_POST_USERNAME and INDIA_POST_PASSWORD on Render, then test again.';
+        } else if (!out.login.ok) {
+            out.verdict = 'credentials';
+            out.advice = 'India Post answered but refused the login: check the username and password it issued (and that they are for this system — test or production).';
+        } else {
+            out.verdict = 'ok';
+            const missing = ['INDIA_POST_CUSTOMER_ID', 'INDIA_POST_CONTRACT_SP'].filter(k => !process.env[k]);
+            out.advice = missing.length
+                ? `Signed in. Before going live, also set ${missing.join(' and ')}, then INDIA_POST_MODE=live.`
+                : this.mode() === 'live' ? 'Signed in. India Post is live.' : 'Signed in. Set INDIA_POST_MODE=live to start booking parcels.';
+        }
+        logger.info(`[INDIA-POST] connection test: ${out.verdict} (ip ${out.outboundIp ?? '?'}, base ${out.base})`);
+        return out;
+    }
+
     /** Bearer token: 15 minutes per India Post; renewed a minute early, one login at a time. */
     private static async bearer(): Promise<string> {
         if (this.token && this.token.until > Date.now()) return this.token.value;
