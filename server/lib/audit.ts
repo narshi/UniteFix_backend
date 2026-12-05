@@ -24,6 +24,7 @@ export type AuditEntity =
     | 'safety'            // Safety desk: SOS, reports, help, pauses (safety.service.ts)
     | 'store_order'       // Store: staff fulfilling UniteFix's own orders (store.routes.ts)
     | 'partner_fee_rule'  // Partner earnings: a rate for all partners or one partner
+    | 'product'              // Inventory: products removed (one or many at once)
     | 'store_shipping'    // Store: India Post setup — shipping address, article-number ranges
     | 'employee'
     | 'user'

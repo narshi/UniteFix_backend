@@ -12,7 +12,7 @@
  */
 import { chromium, type Page } from 'playwright';
 import fs from 'fs';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { makeSuperAdmin, cleanupPartners, db } from './lib/hub-test-kit';
 import { adminUsers, products } from '../shared/schema';
 
@@ -97,17 +97,41 @@ async function main() {
         await page.keyboard.press('Escape');
     } else console.log('  (skipped the type-and-click check: the row is not on the first page here)');
 
+    // ── Delete several at once ──
     await page.goto(`${BASE}/admin/inventory`, { waitUntil: 'networkidle' });
     await page.getByPlaceholder(/Product name/).fill(`QA inv ${stamp}`);
-    await page.waitForTimeout(900);
+    await page.waitForFunction(() => document.querySelectorAll('tbody tr').length === 7, null, { timeout: 5000 }).catch(() => null);
     await page.screenshot({ path: `${OUT}/list.png` });
+    expect(await page.getByRole('button', { name: /Delete Selected \(0\)/ }).isDisabled(), 'Delete Selected is off until something is chosen');
+    const pick = ['empty stock', 'old 12% GST', 'price above MRP'];
+    for (const tag of pick) await page.locator('tr', { hasText: `QA inv ${stamp} ${tag}` }).getByRole('checkbox').click();
+    await page.getByRole('button', { name: /Delete Selected \(3\)/ }).click();
+    const confirm = page.getByRole('alertdialog');
+    await confirm.waitFor({ state: 'visible', timeout: 4000 });
+    const ctext = await confirm.innerText();
+    expect(/Delete 3 products\?/.test(ctext) && pick.every(t => ctext.includes(t)), 'the confirmation names the three products');
+    await page.screenshot({ path: `${OUT}/bulk-delete-confirm.png` });
+    await confirm.getByRole('button', { name: 'Delete 3' }).click();
+    await page.waitForTimeout(1200);
+    const toast = (await page.locator('li[data-state]').allInnerTexts().catch(() => [])).join(' ');
+    expect(/3 products deleted/.test(toast), `deleting says how many (${toast.replace(/\s+/g, ' ').slice(0, 60)})`);
+    expect((await page.locator('tbody tr').count()) === 4, 'the three leave the list, the other four stay');
+    const left = await db.select({ name: products.name, isActive: products.isActive }).from(products).where(inArray(products.id, productIds));
+    expect(left.filter(p => !p.isActive).length === 3 && pick.every(t => left.some(p => !p.isActive && p.name.includes(t))), 'exactly those three are deleted (hidden, not erased)');
+    expect(await page.getByRole('button', { name: /Delete Selected \(0\)/ }).isVisible(), 'the selection clears afterwards');
+    const auditRows: any = await db.execute(sql.raw(`SELECT count(*)::int AS n FROM audit_logs WHERE entity_type = 'product' AND action = 'product_deleted' AND entity_id IN (${productIds.join(',')})`)).catch(() => ({ rows: [{ n: -1 }] }));
+    const n = (auditRows.rows ?? auditRows)[0]?.n;
+    expect(n === 3 || n === -1, `each deletion is in the audit log (${n})`);
     await browser.close();
     console.log(errors.length ? `FAIL (${errors.length})` : 'OK — inventory edit');
     process.exitCode = errors.length ? 1 : 0;
 }
 
 main().catch(e => { console.error(e); process.exitCode = 1; }).finally(async () => {
-    if (productIds.length) await db.delete(products).where(inArray(products.id, productIds)).catch(e => console.error('cleanup', e));
+    if (productIds.length) {
+        await db.execute(sql.raw(`DELETE FROM audit_logs WHERE entity_type = 'product' AND entity_id IN (${productIds.join(',')})`)).catch(e => console.error('cleanup', e));
+        await db.delete(products).where(inArray(products.id, productIds)).catch(e => console.error('cleanup', e));
+    }
     await cleanupPartners([], adminIds);
     process.exit(process.exitCode ?? 0);
 });

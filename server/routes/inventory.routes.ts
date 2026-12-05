@@ -116,6 +116,30 @@ inventoryRouter.delete("/:id", async (req, res, next) => {
     }
 });
 
+// POST delete several products at once — the same soft delete as one (hidden
+// from inventory and the Shop; orders already placed keep their lines).
+inventoryRouter.post("/bulk-delete", async (req, res, next) => {
+    try {
+        const b = z.object({ ids: z.array(z.number().int().positive()).min(1).max(500) }).safeParse(req.body);
+        if (!b.success) return res.status(400).json({ message: "Choose the products to delete." });
+        const ids = Array.from(new Set(b.data.ids));
+        const { db } = await import("../db");
+        const { products } = await import("@shared/schema");
+        const { and, eq, inArray } = await import("drizzle-orm");
+        const gone = await db.update(products).set({ isActive: false })
+            .where(and(inArray(products.id, ids), eq(products.isActive, true)))
+            .returning({ id: products.id, name: products.name });
+        const { recordAudit } = await import("../lib/audit");
+        const adminId = (req as any).admin?.userId ?? null;
+        for (const p of gone) {
+            await recordAudit({ entityType: 'product', entityId: p.id, action: 'product_deleted', changedBy: adminId, metadata: { name: p.name, bulk: ids.length } });
+        }
+        res.json({ deleted: gone.length, ids: gone.map(p => p.id) });
+    } catch (error) {
+        next(error);
+    }
+});
+
 // ==================== CATEGORIES ====================
 
 inventoryRouter.get("/categories", async (req, res, next) => {

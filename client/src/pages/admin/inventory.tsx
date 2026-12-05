@@ -197,6 +197,30 @@ export default function InventoryPage() {
         },
     });
 
+    // Several at once: the same soft delete as one, in a single request.
+    const bulkDeleteMutation = useMutation({
+        mutationFn: async (ids: number[]) => {
+            // apiRequest hands back the parsed reply.
+            return (await apiRequest("POST", "/api/admin/inventory/bulk-delete", { ids })) as { deleted: number; ids: number[] };
+        },
+        onMutate: async (ids) => {
+            await queryClient.cancelQueries({ queryKey: ["/api/admin/inventory"] });
+            const previousProducts = queryClient.getQueryData<Product[]>(["/api/admin/inventory"]);
+            queryClient.setQueryData<Product[]>(["/api/admin/inventory"], (old) => (old ?? []).filter(p => !ids.includes(p.id)));
+            return { previousProducts };
+        },
+        onError: (err, _ids, context) => {
+            if (context?.previousProducts) queryClient.setQueryData(["/api/admin/inventory"], context.previousProducts);
+            toast({ title: "Not deleted", description: serverMessage(err), variant: "destructive" });
+        },
+        onSuccess: (r) => {
+            setSelectedProducts([]);
+            toast({ title: `${r.deleted} product${r.deleted === 1 ? '' : 's'} deleted` });
+        },
+        onSettled: () => queryClient.invalidateQueries({ queryKey: ["/api/admin/inventory"] }),
+    });
+    const selectedNames = (products ?? []).filter(p => selectedProducts.includes(p.id)).map(p => p.name);
+
     const importMutation = useMutation({
         mutationFn: async (file: File) => {
             const formData = new FormData();
@@ -250,12 +274,12 @@ export default function InventoryPage() {
 
     return (
         <div className="flex-1 p-4 sm:p-6 xl:p-8 min-w-0 min-h-screen relative overflow-hidden bg-transparent">
-            <div className="flex flex-col md:flex-row w-full justify-between items-start md:items-center mb-8 gap-4 relative z-10 stagger-enter">
+            <div className="flex flex-col 2xl:flex-row w-full justify-between items-start 2xl:items-center mb-8 gap-4 relative z-10 stagger-enter">
                 <div>
                     <h1 className="text-3xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-white to-[hsl(210,20%,75%)] tracking-tight drop-shadow-[0_2px_10px_rgba(255,255,255,0.1)]">Inventory Management</h1>
                     <p className="text-[hsl(215,20%,65%)] font-medium tracking-wide mt-1">Manage products, stock, and categories.</p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                     <Button
                         variant="outline"
                         onClick={handleExportSelected}
@@ -265,6 +289,38 @@ export default function InventoryPage() {
                         <span className="material-icons text-sm mr-2">download</span>
                         Export Selected ({selectedProducts.length})
                     </Button>
+                    <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                            <Button
+                                variant="outline"
+                                disabled={selectedProducts.length === 0 || bulkDeleteMutation.isPending}
+                                className="bg-[hsla(347,77%,50%,0.08)] border-[hsla(347,77%,50%,0.35)] text-[hsl(347,77%,68%)] hover:bg-[hsla(347,77%,50%,0.16)] hover:text-[hsl(347,77%,75%)]"
+                            >
+                                <span className="material-icons text-sm mr-2">delete</span>
+                                {bulkDeleteMutation.isPending ? 'Deleting…' : `Delete Selected (${selectedProducts.length})`}
+                            </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent className="glass-panel border-[rgba(255,255,255,0.1)]">
+                            <AlertDialogHeader>
+                                <AlertDialogTitle className="text-white">Delete {selectedNames.length} product{selectedNames.length === 1 ? '' : 's'}?</AlertDialogTitle>
+                                <AlertDialogDescription asChild>
+                                    <div className="text-[hsl(215,20%,65%)] space-y-2">
+                                        <ul className="list-disc pl-5 text-[hsl(210,20%,85%)] max-h-40 overflow-y-auto custom-scrollbar">
+                                            {selectedNames.slice(0, 8).map((n, i) => <li key={i} className="truncate">{n}</li>)}
+                                        </ul>
+                                        {selectedNames.length > 8 && <p>…and {selectedNames.length - 8} more.</p>}
+                                        <p>They are removed from inventory and the Shop. Orders already placed are not affected.</p>
+                                    </div>
+                                </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                                <AlertDialogCancel className="bg-[rgba(255,255,255,0.03)] border-[rgba(255,255,255,0.1)] text-white hover:bg-[rgba(255,255,255,0.08)]">Cancel</AlertDialogCancel>
+                                <AlertDialogAction className="bg-[hsl(347,77%,50%)] hover:bg-[hsl(347,77%,45%)] text-white" onClick={() => bulkDeleteMutation.mutate(selectedProducts.filter(id => (products ?? []).some(p => p.id === id)))}>
+                                    Delete {selectedNames.length}
+                                </AlertDialogAction>
+                            </AlertDialogFooter>
+                        </AlertDialogContent>
+                    </AlertDialog>
                     <Button variant="outline" onClick={() => setIsImportModalOpen(true)} className="bg-[rgba(255,255,255,0.03)] border-[rgba(255,255,255,0.1)] text-white hover:bg-[rgba(255,255,255,0.08)]">
                         <span className="material-icons text-sm mr-2">upload_file</span>
                         Import/Export
