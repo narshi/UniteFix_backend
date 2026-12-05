@@ -4,7 +4,14 @@
  *
  * Filters are declared as data so each page describes what it needs rather than
  * rebuilding the same row of controls.
+ *
+ * Search runs a moment after typing stops (or on Enter) — never when the box
+ * loses focus. Searching on blur made the table shrink the instant the mouse
+ * was pressed on a row's button, so the click landed on whatever row moved
+ * under the pointer (or nowhere): "Edit does nothing", or the wrong row.
  */
+
+import { useEffect } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +21,8 @@ import {
 import { Search, RotateCcw } from "lucide-react";
 import { DateRangeFilter } from "./DateRangeFilter";
 import { ALL, type TableQueryLike } from "./useTableQuery";
+
+const SEARCH_PAUSE_MS = 400;
 
 export interface FilterSpec {
     /** Query-string key, e.g. "status". */
@@ -40,6 +49,12 @@ export function DataToolbar({
     showDateRange = true,
     children,
 }: Props) {
+    useEffect(() => {
+        if (query.searchDraft.trim() === query.search) return;
+        const t = setTimeout(query.applySearch, SEARCH_PAUSE_MS);
+        return () => clearTimeout(t);
+    }, [query.searchDraft, query.search, query.applySearch]);
+
     return (
         <div className="flex flex-col lg:flex-row lg:items-center gap-3 w-full">
             <div className="relative w-full lg:w-64 shrink-0">
@@ -48,10 +63,9 @@ export function DataToolbar({
                     placeholder={searchPlaceholder}
                     value={query.searchDraft}
                     onChange={(e) => query.setSearchDraft(e.target.value)}
-                    // Enter commits: searching on every keystroke would fire a
-                    // request per character against a server-side query.
+                    // Enter searches at once; otherwise SEARCH_PAUSE_MS after the last key
+                    // (one request per pause, not per character, on server-side tables).
                     onKeyDown={(e) => e.key === "Enter" && query.applySearch()}
-                    onBlur={() => query.searchDraft !== query.search && query.applySearch()}
                     className="pl-9 bg-[rgba(255,255,255,0.03)] border-[rgba(255,255,255,0.08)] text-white placeholder:text-[hsl(215,20%,40%)] focus:bg-[rgba(255,255,255,0.05)] focus:ring-[hsla(217,91%,60%,0.3)] transition-all"
                 />
             </div>

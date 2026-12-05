@@ -44,6 +44,14 @@ interface Product {
 const CATEGORIES = ["Computer", "Computer Accessories", "Computer Parts", "CC Camera", "Camera Parts", "Water Purifier", "Purifier Parts", "Spices & Masalas", "Dry Fruits & Nuts", "Home-made Food", "Other"];
 
 const GST_RATES = [0, 0.25, 3, 5, 18, 40];
+
+/** apiRequest throws "400: {json}"; show the server's own sentence. */
+function serverMessage(e: unknown): string {
+    const m = String((e as any)?.message ?? e ?? "");
+    const i = m.indexOf("{");
+    if (i >= 0) { try { const j = JSON.parse(m.slice(i)); if (j?.message) return String(j.message); } catch { /* not JSON */ } }
+    return m.replace(/^\d{3}:\s*/, "") || "Something went wrong. Try again.";
+}
 const BLANK_FORM = {
     name: '', description: '', price: '', category: 'Computer', stock: '', images: '', // images: comma separated URLs
     mrp: '', hsnCode: '', gstPercent: '', countryOfOrigin: 'India', manufacturer: '', netQuantity: '',
@@ -155,7 +163,7 @@ export default function InventoryPage() {
             toast({ title: `Product ${editingProduct ? 'updated' : 'added'} successfully` });
         },
         onError: (error: any) => {
-            toast({ title: "Error saving product", description: error.message, variant: "destructive" });
+            toast({ title: "Not saved", description: serverMessage(error), variant: "destructive" });
         }
     });
 
@@ -179,7 +187,7 @@ export default function InventoryPage() {
             if (context?.previousProducts) {
                 queryClient.setQueryData(["/api/admin/inventory"], context.previousProducts);
             }
-            toast({ title: "Error deleting", description: err.message, variant: "destructive" });
+            toast({ title: "Not deleted", description: serverMessage(err), variant: "destructive" });
         },
         onSettled: () => {
             queryClient.invalidateQueries({ queryKey: ["/api/admin/inventory"] });
@@ -219,9 +227,9 @@ export default function InventoryPage() {
         setFormData({
             name: product.name,
             description: product.description || '',
-            price: product.price.toString(),
+            price: product.price != null ? String(product.price) : '',
             category: product.category,
-            stock: product.stock.toString(),
+            stock: product.stock != null ? String(product.stock) : '0',
             images: product.images ? product.images.join(', ') : '',
             mrp: product.mrp != null ? String(product.mrp) : '',
             hsnCode: product.hsnCode ?? '',
@@ -337,7 +345,7 @@ export default function InventoryPage() {
                                             {product.stock}
                                         </Badge>
                                     </td>
-                                    <td className="p-4 flex gap-2 justify-end">
+                                    <td className="p-4"><div className="flex gap-2 justify-end">
                                         <Button variant="ghost" size="sm" onClick={() => handleEdit(product)} className="text-[hsl(215,20%,70%)] hover:text-white hover:bg-[rgba(255,255,255,0.05)]">Edit</Button>
                                         <AlertDialog>
                                             <AlertDialogTrigger asChild>
@@ -354,7 +362,7 @@ export default function InventoryPage() {
                                                 </AlertDialogFooter>
                                             </AlertDialogContent>
                                         </AlertDialog>
-                                    </td>
+                                    </div></td>
                                 </tr>
                             ))}
                         </tbody>
@@ -381,7 +389,7 @@ export default function InventoryPage() {
                                 <Select value={formData.category} onValueChange={val => setFormData({ ...formData, category: val })}>
                                     <SelectTrigger className="bg-[rgba(255,255,255,0.03)] border-[rgba(255,255,255,0.08)] text-white focus:ring-[hsla(217,91%,60%,0.3)]"><SelectValue /></SelectTrigger>
                                     <SelectContent className="glass-panel border-[rgba(255,255,255,0.1)]">
-                                        {CATEGORIES.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                                        {(CATEGORIES.includes(formData.category) || !formData.category ? CATEGORIES : [formData.category, ...CATEGORIES]).map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
                                     </SelectContent>
                                 </Select>
                             </div>
@@ -418,6 +426,9 @@ export default function InventoryPage() {
                                             {GST_RATES.map(r => <SelectItem key={r} value={String(r)}>{r}%</SelectItem>)}
                                         </SelectContent>
                                     </Select>
+                                    {formData.gstPercent !== '' && !GST_RATES.includes(Number(formData.gstPercent)) && (
+                                        <p className="mt-1 text-xs text-[hsl(38,92%,60%)]">Was {Number(formData.gstPercent)}% — GST no longer has this rate. Choose the new one before saving.</p>
+                                    )}
                                 </div>
                             </div>
                             <div className="grid grid-cols-3 gap-4">
@@ -452,6 +463,7 @@ export default function InventoryPage() {
                                             <SelectItem value="0">Not returnable</SelectItem>
                                             <SelectItem value="1">1 day after delivery</SelectItem>
                                             <SelectItem value="2">2 days after delivery</SelectItem>
+                                            {!['0', '1', '2'].includes(formData.returnWindowDays) && <SelectItem value={formData.returnWindowDays}>{formData.returnWindowDays} days after delivery</SelectItem>}
                                         </SelectContent>
                                     </Select>
                                 </div>
