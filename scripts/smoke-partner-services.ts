@@ -136,12 +136,15 @@ async function main() {
             status: 'created', bookingFeeStatus: 'paid', catalogServiceId: tap.id, pricingSnapshot: { grossTotal: 400, technicianEarning: 300 }, ...extra,
         } as any).returning())[0];
         const b1 = await booking(1);
+        // These partners have no pincode, so "No area yet" is listed too (area
+        // matching came later); the checks below are about the other reason.
+        const notArea = (m: string[]) => m.filter(x => !/^No area yet/.test(x));
         const queue = await api.get('/api/admin/assignment-queue', S);
         const qp = (queue.body?.partners ?? []).find((p: any) => p.id === bpId);
         check('the Assignment Queue lists the booking and the partners staff can send it to', (queue.body?.queue ?? []).some((x: any) => x.id === b1.id) && qp?.pincodes.includes(PIN) && qp?.catalogServiceIds.includes(tap.id) && qp?.technicians === 1, JSON.stringify(qp ?? queue.body).slice(0, 200));
         check('…a partner with no verified technician is not offered', !(queue.body?.partners ?? []).some((p: any) => p.id === c2.id));
         const nr = (queue.body?.partnersNotReady ?? []).find((p: any) => p.id === c2.id);
-        check('…but is listed as not ready, saying it has no technicians yet', !!nr && nr.missing.length === 1 && /No technicians yet/.test(nr.missing[0]), JSON.stringify(nr ?? null));
+        check('…but is listed as not ready, saying it has no technicians yet', !!nr && notArea(nr.missing).length === 1 && /No technicians yet/.test(notArea(nr.missing)[0]), JSON.stringify(nr ?? null));
         check('…and a ready partner is not in that list', !(queue.body?.partnersNotReady ?? []).some((p: any) => p.id === bpId));
         // An FTTH operator (ISP only) made a partner: the Poorvi case.
         const isp = await BusinessPartnerService.create({ legalName: `QA ISP Only ${stamp}`, contactPhone: phone(), contactEmail: `qa_pp3_${stamp}@example.test`, verticalCodes: ['isp'], approvedByAdminId: sa.id } as any);
@@ -154,7 +157,7 @@ async function main() {
         const [pt] = await db.insert(employees).values({ userId: pu.id, fullName: 'QA ISP Tech', documentVerificationStatus: 'pending', isActive: true, managedByPartnerId: isp.id } as any).returning();
         const opt2 = (await api.get(`/api/admin/services/${b1.id}/partner-options`, S)).body;
         const ispNr2 = (opt2?.notReady ?? []).find((p: any) => p.id === isp.id);
-        check('…with Computer added and an unverified technician, only the verification is left', !!ispNr2 && ispNr2.missing.length === 1 && /none verified yet/.test(ispNr2.missing[0]), JSON.stringify(ispNr2 ?? null));
+        check('…with Computer added and an unverified technician, only the verification is left', !!ispNr2 && notArea(ispNr2.missing).length === 1 && /none verified yet/.test(notArea(ispNr2.missing)[0]), JSON.stringify(ispNr2 ?? null));
         await db.update(employees).set({ documentVerificationStatus: 'verified' } as any).where(eq(employees.id, pt.id));
         const opt3 = (await api.get(`/api/admin/services/${b1.id}/partner-options`, S)).body;
         check('…once the technician is verified, the partner can be sent jobs', (opt3?.data ?? []).some((p: any) => p.id === isp.id) && !(opt3?.notReady ?? []).some((p: any) => p.id === isp.id));
