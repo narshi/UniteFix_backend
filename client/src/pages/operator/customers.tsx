@@ -23,6 +23,7 @@ import { FileSpreadsheet, UserPlus, Pencil, Trash2, Phone } from "lucide-react";
 import { SubscriberNumbers } from "@/components/ftth/SubscriberNumbers";
 import { BulkCustomerImporter } from "@/components/ftth/BulkCustomerImporter";
 import { ListSearch, useListSearch } from "@/components/admin/ListSearch";
+import { durationLabel } from "@shared/ftth-duration";
 
 interface ConnectionRow {
   id: number;
@@ -97,7 +98,7 @@ export default function OperatorCustomers() {
   const [editing, setEditing] = useState<{ id: number | null; form: CustomerForm; initialValidTill?: string; initialPhone?: string } | null>(null);
   const [numbersFor, setNumbersFor] = useState<ConnectionRow | null>(null);
   const [removing, setRemoving] = useState<ConnectionRow | null>(null);
-  const { data: planData } = useQuery<{ data: Array<{ id: number; name: string; speedMbps: number; durationMonths: number; isActive: boolean }> }>({
+  const { data: planData } = useQuery<{ data: Array<{ id: number; name: string; speedMbps: number; durationMonths: number; durationDays?: number | null; isActive: boolean }> }>({
     queryKey: ["/api/ftth/admin/plans"],
   });
   const plans = planData?.data ?? [];
@@ -423,7 +424,7 @@ export default function OperatorCustomers() {
               <div><Label>Current plan</Label>
                 <select className="mt-1 block h-9 w-full rounded-md border border-[rgba(255,255,255,0.1)] bg-[rgba(255,255,255,0.03)] px-2 text-sm text-white" value={editing.form.currentPlanId} onChange={e => setEditing({ ...editing, form: { ...editing.form, currentPlanId: e.target.value } })}>
                   <option value="">— none —</option>
-                  {plans.map(p => <option key={p.id} value={String(p.id)}>{p.name} · {p.speedMbps} Mbps · {p.durationMonths} mo{p.isActive ? "" : " (hidden)"}</option>)}
+                  {plans.map(p => <option key={p.id} value={String(p.id)}>{p.name} · {p.speedMbps} Mbps · {durationLabel(p, true)}{p.isActive ? "" : " (hidden)"}</option>)}
                 </select>
               </div>
               <div><Label>Valid till</Label><Input type="date" value={editing.form.validTill} onChange={e => setEditing({ ...editing, form: { ...editing.form, validTill: e.target.value } })} />

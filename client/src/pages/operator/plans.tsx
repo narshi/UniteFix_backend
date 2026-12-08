@@ -30,12 +30,29 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { Sparkles, Check, Trash2 } from "lucide-react";
 import PlanAddonsEditor from "@/components/operator/PlanAddonsEditor";
+import { approxDays, durationKey, durationLabel, monthsForDays, perMonthPrice, MAX_PLAN_DAYS, type PlanDuration } from "@shared/ftth-duration";
+
+type Dur = { durationMonths: number; durationDays: number | null };
+const durOf = (p: PlanDuration): Dur => ({ durationMonths: p.durationMonths, durationDays: p.durationDays ?? null });
+const daysDur = (d: number): Dur => ({ durationMonths: monthsForDays(d), durationDays: d });
+const monthsDur = (m: number): Dur => ({ durationMonths: m, durationDays: null });
+/** What the API takes for a duration: days for a days plan, months otherwise. */
+const durBody = (d: Dur) => (d.durationDays ? { durationDays: d.durationDays } : { durationMonths: d.durationMonths });
+/** "6", "6m", "6 months" → months; "30d", "30 days" → days. */
+function parseDuration(raw: string): Dur | null {
+  const m = raw.trim().toLowerCase().match(/^(\d+)\s*(d|days?|m|mo|months?)?$/);
+  if (!m) return null;
+  const n = Number(m[1]);
+  if (!n) return null;
+  return m[2]?.startsWith("d") ? daysDur(n) : monthsDur(n);
+}
 
 interface PlanRow {
   id: number;
   name: string;
   speedMbps: number;
   durationMonths: number;
+  durationDays: number | null;
   price: number;
   discount: number;
   finalPrice: number;
@@ -51,7 +68,7 @@ export default function OperatorPlans() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const [editing, setEditing] = useState<{ speed: number; duration: number; plan: PlanRow | null } | null>(null);
+  const [editing, setEditing] = useState<{ speed: number; duration: Dur; plan: PlanRow | null } | null>(null);
   const [form, setForm] = useState({
     name: "",
     price: "",
@@ -65,13 +82,14 @@ export default function OperatorPlans() {
   const [addDurationOpen, setAddDurationOpen] = useState(false);
   const [draftSpeed, setDraftSpeed] = useState("");
   const [draftDuration, setDraftDuration] = useState("");
+  const [draftUnit, setDraftUnit] = useState<"days" | "months">("months");
   const [importOpen, setImportOpen] = useState(false);
   const [csv, setCsv] = useState("");
 
   // Rows/columns the operator has added but not yet priced. Kept in component
   // state because an empty row has nothing to persist yet.
   const [extraSpeeds, setExtraSpeeds] = useState<number[]>([]);
-  const [extraDurations, setExtraDurations] = useState<number[]>([]);
+  const [extraDurations, setExtraDurations] = useState<Dur[]>([]);
 
   const { data, isLoading } = useQuery<{ data: PlanRow[] }>({ queryKey: ["/api/ftth/admin/plans"] });
   const plans = data?.data ?? [];
@@ -82,21 +100,23 @@ export default function OperatorPlans() {
     () => Array.from(new Set([...plans.map(p => p.speedMbps), ...extraSpeeds])).sort((a, b) => a - b),
     [plans, extraSpeeds],
   );
-  const durations = useMemo(
-    () => Array.from(new Set([...plans.map(p => p.durationMonths), ...extraDurations])).sort((a, b) => a - b),
-    [plans, extraDurations],
-  );
+  // Columns: one per duration, days and months side by side, shortest first.
+  const durations = useMemo(() => {
+    const byKey = new Map<string, Dur>();
+    for (const d of [...plans.map(durOf), ...extraDurations]) byKey.set(durationKey(d), d);
+    return Array.from(byKey.values()).sort((a, b) => approxDays(a) - approxDays(b) || (a.durationDays ? -1 : 1));
+  }, [plans, extraDurations]);
 
-  const cell = (speed: number, duration: number) =>
-    plans.find(p => p.speedMbps === speed && p.durationMonths === duration) ?? null;
+  const cell = (speed: number, duration: Dur) =>
+    plans.find(p => p.speedMbps === speed && durationKey(p) === durationKey(duration)) ?? null;
 
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!editing) return;
       const body = {
-        name: form.name.trim() || `${editing.speed} Mbps · ${editing.duration} month${editing.duration === 1 ? "" : "s"}`,
+        name: form.name.trim() || `${editing.speed} Mbps · ${durationLabel(editing.duration)}`,
         speedMbps: editing.speed,
-        durationMonths: editing.duration,
+        ...durBody(editing.duration),
         priceRupees: Number(form.price),
         discountRupees: form.discount.trim() ? Number(form.discount) : 0,
         dataLimitGb: form.dataLimitGb.trim() ? Number(form.dataLimitGb) : null,
@@ -128,8 +148,8 @@ export default function OperatorPlans() {
     onSuccess: (r: any) => { refresh(); toast({ title: "Plan deleted", description: r?.message }); },
     onError: (e: Error) => toast({ title: "Could not delete", description: e.message, variant: "destructive" }),
   });
-  const confirmDelete = (p: { id: number; name: string; speedMbps: number; durationMonths: number }) => {
-    if (window.confirm(`Delete "${p.name}" (${p.speedMbps} Mbps · ${p.durationMonths} mo)?\n\nIt disappears from the app immediately. Past recharges keep their record. This cannot be undone.`)) {
+  const confirmDelete = (p: PlanRow) => {
+    if (window.confirm(`Delete "${p.name}" (${p.speedMbps} Mbps · ${durationLabel(p, true)})?\n\nIt disappears from the app immediately. Past recharges keep their record. This cannot be undone.`)) {
       deleteMutation.mutate(p.id);
     }
   };
@@ -142,17 +162,20 @@ export default function OperatorPlans() {
       const parsed = rows
         .filter(l => !/^name\s*,/i.test(l))
         .map((line, i) => {
-          const [name, speed, months, price, discount, limit] = line.split(",").map(s => s?.trim() ?? "");
-          if (!speed || !months || !price) throw new Error(`Row ${i + 1}: speed, months and price are required`);
+          const [name, speed, duration, price, discount, limit] = line.split(",").map(s => s?.trim() ?? "");
+          if (!speed || !duration || !price) throw new Error(`Row ${i + 1}: speed, duration and price are required`);
+          const dur = parseDuration(duration);
+          if (!dur) throw new Error(`Row ${i + 1}: duration "${duration}" — write months as 6, or days as 30d`);
+          const annual = approxDays(dur) >= 360;
           return {
-            name: name || `${speed} Mbps · ${months} months`,
+            name: name || `${speed} Mbps · ${durationLabel(dur)}`,
             speedMbps: Number(speed),
-            durationMonths: Number(months),
+            ...durBody(dur),
             priceRupees: Number(price),
             discountRupees: discount ? Number(discount) : 0,
             dataLimitGb: limit ? Number(limit) : null,
-            isRecommended: Number(months) >= 12,
-            badgeText: Number(months) >= 12 ? "Best Value • 1 Year" : null,
+            isRecommended: annual,
+            badgeText: annual ? "Best Value • 1 Year" : null,
           };
         });
       if (!parsed.length) throw new Error("Nothing to import");
@@ -167,7 +190,7 @@ export default function OperatorPlans() {
     onError: (e: Error) => toast({ title: "Import failed", description: e.message, variant: "destructive" }),
   });
 
-  const openCell = (speed: number, duration: number) => {
+  const openCell = (speed: number, duration: Dur) => {
     const plan = cell(speed, duration);
     setEditing({ speed, duration, plan });
     setForm({
@@ -176,8 +199,8 @@ export default function OperatorPlans() {
       discount: plan && plan.discount > 0 ? String(plan.discount) : "",
       dataLimitGb: plan?.dataLimitGb != null ? String(plan.dataLimitGb) : "",
       benefits: (plan?.benefits ?? []).join(", "),
-      isRecommended: plan?.isRecommended ?? (duration >= 12),
-      badgeText: plan?.badgeText ?? (duration >= 12 ? "Best Value • Save Big" : ""),
+      isRecommended: plan?.isRecommended ?? (approxDays(duration) >= 360),
+      badgeText: plan?.badgeText ?? (approxDays(duration) >= 360 ? "Best Value • Save Big" : ""),
     });
   };
 
@@ -219,8 +242,8 @@ export default function OperatorPlans() {
                   <tr className="border-b border-[rgba(255,255,255,0.08)]">
                     <th className="p-3 text-left text-xs uppercase tracking-wider text-[hsl(215,20%,55%)]">Speed</th>
                     {durations.map(d => (
-                      <th key={d} className="p-3 text-left text-xs uppercase tracking-wider text-[hsl(215,20%,55%)]">
-                        {d} month{d === 1 ? "" : "s"}
+                      <th key={durationKey(d)} className="p-3 text-left text-xs uppercase tracking-wider text-[hsl(215,20%,55%)]">
+                        {durationLabel(d)}
                       </th>
                     ))}
                   </tr>
@@ -232,7 +255,7 @@ export default function OperatorPlans() {
                       {durations.map(d => {
                         const plan = cell(s, d);
                         return (
-                          <td key={d} className="p-2">
+                          <td key={durationKey(d)} className="p-2">
                             <button
                               onClick={() => openCell(s, d)}
                               className={`w-full text-left px-3 py-2.5 rounded-lg border transition-all ${
@@ -259,7 +282,7 @@ export default function OperatorPlans() {
                                     {plan.discount > 0 && (
                                       <span className="line-through text-[hsl(215,20%,50%)]">₹{plan.price}</span>
                                     )}
-                                    <span className="text-[11px]">₹{Math.round(plan.finalPrice / plan.durationMonths)}/mo</span>
+                                    <span className="text-[11px]">₹{perMonthPrice(plan.finalPrice, plan)}/{plan.durationDays ? "30 days" : "mo"}</span>
                                     {!plan.isActive && <span className="ml-auto text-[10px] uppercase text-amber-400">hidden</span>}
                                   </div>
                                 </div>
@@ -297,8 +320,9 @@ export default function OperatorPlans() {
                       )}
                     </div>
                     <p className="text-xs text-[hsl(215,20%,55%)] mt-0.5">
-                      {p.speedMbps} Mbps · {p.durationMonths} month{p.durationMonths === 1 ? "" : "s"} · ₹{p.finalPrice}
-                      <span className="text-emerald-400/80 font-medium"> (₹{Math.round(p.finalPrice / p.durationMonths)}/mo)</span>
+                      {p.speedMbps} Mbps · {durationLabel(p)} · ₹{p.finalPrice}
+                      <span className="text-emerald-400/80 font-medium"> (₹{perMonthPrice(p.finalPrice, p)}/{p.durationDays ? "30 days" : "mo"})</span>
+                      {p.durationDays ? " · ends 11:59 PM on the last day" : ""}
                       {p.dataLimitGb != null ? ` · ${p.dataLimitGb} GB` : " · Unlimited"}
                       {p.benefits.length ? ` · ${p.benefits.join(", ")}` : ""}
                     </p>
@@ -307,7 +331,7 @@ export default function OperatorPlans() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => openCell(p.speedMbps, p.durationMonths)}
+                      onClick={() => openCell(p.speedMbps, durOf(p))}
                     >
                       Edit
                     </Button>
@@ -342,10 +366,12 @@ export default function OperatorPlans() {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {editing?.speed} Mbps · {editing?.duration} month{editing?.duration === 1 ? "" : "s"}
+              {editing?.speed} Mbps · {editing ? durationLabel(editing.duration) : ""}
             </DialogTitle>
             <DialogDescription>
-              Set pricing and push recommendations for high-duration annual packs.
+              {editing?.duration.durationDays
+                ? `Day 1 is the day the customer recharges, at any time; the plan ends at 11:59 PM on day ${editing.duration.durationDays}.`
+                : "Set pricing and push recommendations for high-duration annual packs."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
@@ -454,7 +480,7 @@ export default function OperatorPlans() {
               disabled={!Number(draftSpeed)}
               onClick={() => {
                 setExtraSpeeds(prev => [...prev, Number(draftSpeed)]);
-                if (durations.length === 0) setExtraDurations([1]);
+                if (durations.length === 0) setExtraDurations([monthsDur(1)]);
                 setDraftSpeed("");
                 setAddSpeedOpen(false);
               }}
@@ -470,15 +496,31 @@ export default function OperatorPlans() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Add a duration</DialogTitle>
-            <DialogDescription>In months. 1, 3, 6 and 12 are common, but anything works.</DialogDescription>
+            <DialogDescription>
+              In months (1, 3, 6, 12) or in days (28, 30, 90). A days plan starts on the day the customer
+              recharges and ends at 11:59 PM on its last day, whatever time they paid.
+            </DialogDescription>
           </DialogHeader>
-          <Input inputMode="numeric" value={draftDuration} onChange={(e) => setDraftDuration(e.target.value)} placeholder="6" />
+          <div className="flex gap-2">
+            <Input inputMode="numeric" value={draftDuration} onChange={(e) => setDraftDuration(e.target.value)}
+              placeholder={draftUnit === "days" ? "30" : "6"} className="flex-1" aria-label="Duration" />
+            <div className="flex rounded-lg border border-[rgba(255,255,255,0.12)] overflow-hidden" role="group" aria-label="Unit">
+              {(["days", "months"] as const).map(u => (
+                <button key={u} type="button" onClick={() => setDraftUnit(u)} aria-pressed={draftUnit === u}
+                  className={`px-3 text-sm capitalize ${draftUnit === u ? "bg-[hsla(160,84%,39%,0.25)] text-white" : "text-[hsl(215,20%,65%)] hover:bg-[rgba(255,255,255,0.05)]"}`}>
+                  {u}
+                </button>
+              ))}
+            </div>
+          </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAddDurationOpen(false)}>Cancel</Button>
             <Button
-              disabled={!Number(draftDuration)}
+              disabled={!Number.isInteger(Number(draftDuration)) || Number(draftDuration) < 1
+                || Number(draftDuration) > (draftUnit === "days" ? MAX_PLAN_DAYS : 60)}
               onClick={() => {
-                setExtraDurations(prev => [...prev, Number(draftDuration)]);
+                const n = Number(draftDuration);
+                setExtraDurations(prev => [...prev, draftUnit === "days" ? daysDur(n) : monthsDur(n)]);
                 setDraftDuration("");
                 setAddDurationOpen(false);
               }}
@@ -495,8 +537,8 @@ export default function OperatorPlans() {
           <DialogHeader>
             <DialogTitle>Import your price list</DialogTitle>
             <DialogDescription>
-              One plan per line: name, speed, months, price, discount, data limit. Re-importing updates
-              matching plans rather than duplicating them.
+              One plan per line: name, speed, duration, price, discount, data limit. Write the duration
+              in months (6) or in days (30d). Re-importing updates matching plans rather than duplicating them.
             </DialogDescription>
           </DialogHeader>
           <textarea
@@ -504,7 +546,7 @@ export default function OperatorPlans() {
             onChange={(e) => setCsv(e.target.value)}
             rows={8}
             className="w-full rounded-lg bg-[rgba(255,255,255,0.03)] border border-[rgba(255,255,255,0.1)] p-3 text-sm text-white font-mono"
-            placeholder={"40 Mbps Unlimited, 40, 1, 471, 0,\n40 Mbps Unlimited, 40, 6, 2650, 150,\n100 Mbps + OTT, 100, 12, 8400, 400, 3300"}
+            placeholder={"40 Mbps Unlimited, 40, 30d, 471, 0,\n40 Mbps Unlimited, 40, 6, 2650, 150,\n100 Mbps + OTT, 100, 12, 8400, 400, 3300"}
           />
           <DialogFooter>
             <Button variant="outline" onClick={() => setImportOpen(false)}>Cancel</Button>

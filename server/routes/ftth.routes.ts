@@ -54,6 +54,7 @@ import { FtthService, paiseToRupees, resolveAddon, AddonSelectionError } from ".
 import { configService } from "../services/config.service";
 import { NotificationService } from "../services/notification.service";
 import logger from "../lib/logger";
+import { durationKey, durationLabel, monthsForDays, approxDays, MAX_PLAN_DAYS } from "@shared/ftth-duration";
 
 /**
  * Public application form.
@@ -101,10 +102,13 @@ const statusSchema = z.object({
 // sells 30/50/100 and operator B sells 40/60/200, and onboarding a third with
 // 25/75 must not need a deploy. Prices arrive in RUPEES from the UI and are
 // converted to paise here, once.
-const planSchema = z.object({
+// A plan is sold in months OR in days: send durationDays for a days plan (it
+// ends 11:59 PM IST on the last day), durationMonths otherwise.
+const planFields = z.object({
     name: z.string().trim().min(2).max(120),
     speedMbps: z.number().int().min(1).max(10_000),
-    durationMonths: z.number().int().min(1).max(60),
+    durationMonths: z.number().int().min(1).max(60).optional(),
+    durationDays: z.number().int().min(1).max(MAX_PLAN_DAYS).nullable().optional(),
     priceRupees: z.number().min(0).max(1_000_000),
     discountRupees: z.number().min(0).max(1_000_000).optional().default(0),
     dataLimitGb: z.number().int().min(0).max(1_000_000).nullable().optional(),
@@ -114,6 +118,16 @@ const planSchema = z.object({
     sortOrder: z.number().int().min(0).max(9999).optional(),
     isActive: z.boolean().optional(),
 });
+const planSchema = planFields.refine(p => !!p.durationDays || !!p.durationMonths, {
+    message: 'Give the plan a duration: months or days', path: ['durationMonths'],
+});
+
+/** The two duration columns for a plan body: days wins when both are sent. */
+function planDuration(b: { durationMonths?: number; durationDays?: number | null }) {
+    return b.durationDays
+        ? { durationMonths: monthsForDays(b.durationDays), durationDays: b.durationDays }
+        : { durationMonths: b.durationMonths!, durationDays: null };
+}
 
 const planBulkSchema = z.object({
     plans: z.array(planSchema).min(1).max(200),
@@ -816,7 +830,7 @@ export function registerFtthRoutes(app: Express) {
             const { operatorId } = (req as any).operator;
             const rows = await db.select().from(ftthPlans)
                 .where(and(eq(ftthPlans.operatorId, operatorId), isNull(ftthPlans.deletedAt)))
-                .orderBy(asc(ftthPlans.speedMbps), asc(ftthPlans.durationMonths));
+                .orderBy(asc(ftthPlans.speedMbps), asc(ftthPlans.durationMonths), asc(ftthPlans.durationDays));
             res.json({ success: true, data: rows.map(planView) });
         } catch (error) { next(error); }
     });
@@ -835,11 +849,12 @@ export function registerFtthRoutes(app: Express) {
                 const { operatorId } = (req as any).operator;
                 const body = req.body as z.infer<typeof planSchema>;
 
-                const clash = await findActivePlanClash(operatorId, body.speedMbps, body.durationMonths, null);
+                const dur = planDuration(body);
+                const clash = await findActivePlanClash(operatorId, body.speedMbps, dur, null);
                 if (clash) {
                     return res.status(409).json({
                         success: false,
-                        message: `You already sell ${body.speedMbps} Mbps for ${body.durationMonths} month(s).`,
+                        message: `You already sell ${body.speedMbps} Mbps for ${durationLabel(dur)}.`,
                     });
                 }
 
@@ -847,7 +862,7 @@ export function registerFtthRoutes(app: Express) {
                     operatorId,
                     name: body.name,
                     speedMbps: body.speedMbps,
-                    durationMonths: body.durationMonths,
+                    ...dur,
                     listPricePaise: rupeesToPaise(body.priceRupees),
                     discountPaise: rupeesToPaise(body.discountRupees ?? 0),
                     dataLimitGb: body.dataLimitGb ?? null,
@@ -863,7 +878,7 @@ export function registerFtthRoutes(app: Express) {
         });
 
     /** PATCH /api/ftth/admin/plans/:id */
-    app.patch("/api/ftth/admin/plans/:id", authenticateOperator, validateBody(planSchema.partial()),
+    app.patch("/api/ftth/admin/plans/:id", authenticateOperator, validateBody(planFields.partial()),
         async (req: Request, res: Response, next: NextFunction) => {
             try {
                 const { operatorId } = (req as any).operator;
@@ -876,16 +891,21 @@ export function registerFtthRoutes(app: Express) {
                     .where(and(eq(ftthPlans.id, id), eq(ftthPlans.operatorId, operatorId))).limit(1);
                 if (!plan) return res.status(404).json({ success: false, message: 'Plan not found' });
 
-                const body = req.body as Partial<z.infer<typeof planSchema>>;
+                const body = req.body as Partial<z.infer<typeof planFields>>;
                 const nextSpeed = body.speedMbps ?? plan.speedMbps;
-                const nextDuration = body.durationMonths ?? plan.durationMonths;
+                // Sending either duration field sets the plan's duration (days wins);
+                // sending neither keeps it as it is.
+                const durationSent = !!body.durationDays || body.durationMonths !== undefined;
+                const nextDuration = durationSent
+                    ? planDuration(body)
+                    : { durationMonths: plan.durationMonths, durationDays: plan.durationDays ?? null };
 
                 if (body.isActive !== false) {
                     const clash = await findActivePlanClash(operatorId, nextSpeed, nextDuration, id);
                     if (clash) {
                         return res.status(409).json({
                             success: false,
-                            message: `You already sell ${nextSpeed} Mbps for ${nextDuration} month(s).`,
+                            message: `You already sell ${nextSpeed} Mbps for ${durationLabel(nextDuration)}.`,
                         });
                     }
                 }
@@ -893,7 +913,7 @@ export function registerFtthRoutes(app: Express) {
                 const [row] = await db.update(ftthPlans).set({
                     ...(body.name !== undefined ? { name: body.name } : {}),
                     ...(body.speedMbps !== undefined ? { speedMbps: body.speedMbps } : {}),
-                    ...(body.durationMonths !== undefined ? { durationMonths: body.durationMonths } : {}),
+                    ...(durationSent ? nextDuration : {}),
                     ...(body.priceRupees !== undefined ? { listPricePaise: rupeesToPaise(body.priceRupees) } : {}),
                     ...(body.discountRupees !== undefined ? { discountPaise: rupeesToPaise(body.discountRupees) } : {}),
                     ...(body.dataLimitGb !== undefined ? { dataLimitGb: body.dataLimitGb } : {}),
@@ -1202,7 +1222,7 @@ export function registerFtthRoutes(app: Express) {
                 const seen = new Map<string, number>();
                 const errors: Array<{ row: number; message: string }> = [];
                 plans.forEach((p, i) => {
-                    const key = `${p.speedMbps}x${p.durationMonths}`;
+                    const key = `${p.speedMbps}x${durationKey(planDuration(p))}`;
                     if (seen.has(key)) {
                         errors.push({ row: i + 1, message: `Duplicate of row ${seen.get(key)! + 1} (${key})` });
                     } else {
@@ -1216,11 +1236,11 @@ export function registerFtthRoutes(app: Express) {
                 const result = await withTransaction(async (tx) => {
                     const existing = await tx.select().from(ftthPlans)
                         .where(eq(ftthPlans.operatorId, operatorId));
-                    const byKey = new Map(existing.map(p => [`${p.speedMbps}x${p.durationMonths}`, p]));
+                    const byKey = new Map(existing.map(p => [`${p.speedMbps}x${durationKey(p)}`, p]));
 
                     let created = 0, updated = 0;
                     for (const p of plans) {
-                        const key = `${p.speedMbps}x${p.durationMonths}`;
+                        const key = `${p.speedMbps}x${durationKey(planDuration(p))}`;
                         const match = byKey.get(key);
                         const values = {
                             name: p.name,
@@ -1243,7 +1263,7 @@ export function registerFtthRoutes(app: Express) {
                             updated++;
                         } else {
                             await tx.insert(ftthPlans).values({
-                                operatorId, speedMbps: p.speedMbps, durationMonths: p.durationMonths, ...values,
+                                operatorId, speedMbps: p.speedMbps, ...planDuration(p), ...values,
                             });
                             created++;
                         }
@@ -1262,29 +1282,34 @@ export function registerFtthRoutes(app: Express) {
             try {
                 const { operatorId } = (req as any).operator;
                 const id = Number(req.params.id);
-                const durationMonths = Number(req.body?.durationMonths);
-                if (!Number.isInteger(id) || !Number.isInteger(durationMonths) || durationMonths < 1) {
-                    return res.status(400).json({ success: false, message: 'A target durationMonths is required' });
+                const target = planDuration({
+                    durationMonths: Number(req.body?.durationMonths) || undefined,
+                    durationDays: Number(req.body?.durationDays) || null,
+                });
+                const n = target.durationDays ?? target.durationMonths;
+                if (!Number.isInteger(id) || !Number.isInteger(n) || n < 1
+                    || (target.durationDays ? n > MAX_PLAN_DAYS : n > 60)) {
+                    return res.status(400).json({ success: false, message: 'A target durationMonths or durationDays is required' });
                 }
 
                 const [plan] = await db.select().from(ftthPlans)
                     .where(and(eq(ftthPlans.id, id), eq(ftthPlans.operatorId, operatorId))).limit(1);
                 if (!plan) return res.status(404).json({ success: false, message: 'Plan not found' });
 
-                const clash = await findActivePlanClash(operatorId, plan.speedMbps, durationMonths, null);
+                const clash = await findActivePlanClash(operatorId, plan.speedMbps, target, null);
                 if (clash) {
                     return res.status(409).json({
                         success: false,
-                        message: `You already sell ${plan.speedMbps} Mbps for ${durationMonths} month(s).`,
+                        message: `You already sell ${plan.speedMbps} Mbps for ${durationLabel(target)}.`,
                     });
                 }
 
-                const ratio = durationMonths / plan.durationMonths;
+                const ratio = approxDays(target) / approxDays(plan);
                 const [row] = await db.insert(ftthPlans).values({
                     operatorId,
-                    name: plan.name.replace(/\d+\s*month/i, `${durationMonths} month`),
+                    name: plan.name.replace(/\d+\s*(months?|days?)/i, durationLabel(target)),
                     speedMbps: plan.speedMbps,
-                    durationMonths,
+                    ...target,
                     // A starting point the operator will edit — pro-rated, not guessed.
                     listPricePaise: Math.round(plan.listPricePaise * ratio),
                     discountPaise: Math.round(plan.discountPaise * ratio),
@@ -1875,6 +1900,7 @@ export function registerFtthRoutes(app: Express) {
                 planName: ftthRecharges.planName,
                 speedMbps: ftthRecharges.speedMbps,
                 durationMonths: ftthRecharges.durationMonths,
+                durationDays: ftthRecharges.durationDays,
                 operatorPayablePaise: ftthRecharges.operatorPayablePaise,
                 totalPaise: ftthRecharges.totalPaise,
                 status: ftthRecharges.status,
@@ -2298,7 +2324,7 @@ export function registerFtthRoutes(app: Express) {
                 const [plans, connections, leads, recharges, ledger] = await Promise.all([
                     db.select().from(ftthPlans)
                         .where(and(eq(ftthPlans.operatorId, id), isNull(ftthPlans.deletedAt)))
-                        .orderBy(asc(ftthPlans.speedMbps), asc(ftthPlans.durationMonths)),
+                        .orderBy(asc(ftthPlans.speedMbps), asc(ftthPlans.durationMonths), asc(ftthPlans.durationDays)),
 
                     db.select({
                         id: ftthConnections.id,
@@ -2472,7 +2498,7 @@ export function registerFtthRoutes(app: Express) {
 
             const rows = await db.select().from(ftthPlans)
                 .where(and(eq(ftthPlans.operatorId, operatorId), eq(ftthPlans.isActive, true), isNull(ftthPlans.deletedAt)))
-                .orderBy(asc(ftthPlans.speedMbps), asc(ftthPlans.durationMonths));
+                .orderBy(asc(ftthPlans.speedMbps), asc(ftthPlans.durationMonths), asc(ftthPlans.durationDays));
 
             // Partner earnings: a percentage fee depends on each plan's amount, so it is worked out per plan below.
             const { PartnerFees } = await import('../services/partner-fees.service');
@@ -2992,6 +3018,7 @@ export function registerFtthRoutes(app: Express) {
                 planName: ftthRecharges.planName,
                 speedMbps: ftthRecharges.speedMbps,
                 durationMonths: ftthRecharges.durationMonths,
+                durationDays: ftthRecharges.durationDays,
                 listPricePaise: ftthRecharges.listPricePaise,
                 discountPaise: ftthRecharges.discountPaise,
                 addonsSnapshot: ftthRecharges.addonsSnapshot,
@@ -3076,6 +3103,8 @@ function planView(p: typeof ftthPlans.$inferSelect) {
         name: p.name,
         speedMbps: p.speedMbps,
         durationMonths: p.durationMonths,
+        durationDays: p.durationDays ?? null,
+        durationLabel: durationLabel(p),
         price: paiseToRupees(p.listPricePaise),
         discount: paiseToRupees(p.discountPaise),
         finalPrice: paiseToRupees(p.listPricePaise - p.discountPaise),
@@ -3089,12 +3118,17 @@ function planView(p: typeof ftthPlans.$inferSelect) {
 }
 
 async function findActivePlanClash(
-    operatorId: number, speedMbps: number, durationMonths: number, excludeId: number | null,
+    operatorId: number, speedMbps: number,
+    dur: { durationMonths: number; durationDays: number | null }, excludeId: number | null,
 ) {
+    // A days plan clashes only with the same number of days; a months plan only
+    // with a months plan of the same length (30 days and 1 month can both be sold).
     const conditions = [
         eq(ftthPlans.operatorId, operatorId),
         eq(ftthPlans.speedMbps, speedMbps),
-        eq(ftthPlans.durationMonths, durationMonths),
+        dur.durationDays
+            ? eq(ftthPlans.durationDays, dur.durationDays)
+            : and(eq(ftthPlans.durationMonths, dur.durationMonths), isNull(ftthPlans.durationDays))!,
         eq(ftthPlans.isActive, true),
     ];
     if (excludeId !== null) conditions.push(ne(ftthPlans.id, excludeId));

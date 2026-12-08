@@ -15,6 +15,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Receipt } from 'lucide-react-native';
 import { ftthApi, FtthRechargeHistoryItem } from '../../api/ftth.api';
 import { colors } from '../../theme/colors';
+import { durationLabel } from '../../utils/ftthDuration';
 import { typography } from '../../theme/typography';
 import { spacing, radii, shadows } from '../../theme/spacing';
 import { ScreenHeader } from '../../components/ui';
@@ -49,8 +50,7 @@ export function FTTHHistoryScreen({ navigation }: Props) {
                 <Text style={styles.amount}>₹{item.amount}</Text>
             </View>
             <Text style={styles.meta}>
-                {item.operatorName} · {item.speedMbps} Mbps · {item.durationMonths} month
-                {item.durationMonths === 1 ? '' : 's'}
+                {item.operatorName} · {item.speedMbps} Mbps · {durationLabel(item)}
             </Text>
             <View style={styles.rowBetween}>
                 <Text style={styles.period}>

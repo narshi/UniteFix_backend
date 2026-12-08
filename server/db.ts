@@ -131,6 +131,11 @@ export async function runStartupMigrations(): Promise<void> {
       ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP;
     `);
 
+    // 6b. Plans sold in days (ends 11:59 PM IST on the last day). Nullable: every
+    // existing plan and recharge stays a months plan, untouched.
+    await client.query(`ALTER TABLE ftth_plans ADD COLUMN IF NOT EXISTS duration_days INTEGER;`);
+    await client.query(`ALTER TABLE ftth_recharges ADD COLUMN IF NOT EXISTS duration_days INTEGER;`);
+
     // 7. employees.negative_balance_flag
     //
     // NOT this feature's column — it was added to shared/schema.ts without a

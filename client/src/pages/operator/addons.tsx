@@ -21,13 +21,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
 import { Plus, Link2, RotateCcw, Archive, Pencil } from "lucide-react";
+import { durationLabel } from "@shared/ftth-duration";
 
 type Item = {
     id: number; name: string; kind: string; description: string | null; pricingBasis: "flat" | "per_month";
     defaultPrice: number; defaultOptional: boolean; exclusiveGroup: string | null; sortOrder: number; isActive: boolean;
     usedByPlans: number; overriddenOn: number;
 };
-type PlanRow = { id: number; name: string; speedMbps: number; durationMonths: number; isActive: boolean };
+type PlanRow = { id: number; name: string; speedMbps: number; durationMonths: number; durationDays?: number | null; isActive: boolean };
 
 const KINDS = [
     { value: "telephone", label: "Telephone" }, { value: "ott", label: "OTT pack" }, { value: "iptv", label: "IPTV" },
@@ -176,7 +177,7 @@ export default function OperatorAddons() {
                                 {plans.filter(p => p.isActive).map(p => (
                                     <label key={p.id} className="flex items-center gap-2 text-sm">
                                         <input type="checkbox" checked={attachPlans.includes(p.id)} onChange={e => setAttachPlans(e.target.checked ? [...attachPlans, p.id] : attachPlans.filter(x => x !== p.id))} />
-                                        {p.speedMbps} Mbps · {p.durationMonths} mo — {p.name}
+                                        {p.speedMbps} Mbps · {durationLabel(p, true)} — {p.name}
                                     </label>
                                 ))}
                             </div>

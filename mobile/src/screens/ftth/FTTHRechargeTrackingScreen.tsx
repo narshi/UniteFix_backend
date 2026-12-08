@@ -21,6 +21,7 @@ import {
 } from 'lucide-react-native';
 import { ftthApi } from '../../api/ftth.api';
 import { colors } from '../../theme/colors';
+import { durationLabel } from '../../utils/ftthDuration';
 import { typography } from '../../theme/typography';
 import { spacing, radii, shadows } from '../../theme/spacing';
 import { ScreenHeader, Button } from '../../components/ui';
@@ -253,7 +254,7 @@ export function FTTHRechargeTrackingScreen({ navigation, route }: Props) {
                             </View>
                             <View style={{ marginLeft: spacing.md }}>
                                 <Text style={styles.cardHeading}>{tracking.plan.name}</Text>
-                                <Text style={styles.cardSubtext}>{tracking.plan.speedMbps} Mbps · {tracking.plan.durationMonths} Month(s)</Text>
+                                <Text style={styles.cardSubtext}>{tracking.plan.speedMbps} Mbps · {durationLabel(tracking.plan)}</Text>
                             </View>
                         </View>
                         <Text style={styles.cardAmount}>₹{tracking.plan.total}</Text>

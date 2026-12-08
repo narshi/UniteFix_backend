@@ -27,6 +27,7 @@ import { Wifi, Info, Zap, ArrowRight, ChevronUp } from 'lucide-react-native';
 import { ftthApi, FtthConnection, FtthPlan } from '../../api/ftth.api';
 import { openRazorpayCheckout, handleRazorpayError } from '../../services/razorpay';
 import { colors } from '../../theme/colors';
+import { durationLabel } from '../../utils/ftthDuration';
 import { typography } from '../../theme/typography';
 import { spacing, radii, shadows } from '../../theme/spacing';
 import { ScreenHeader } from '../../components/ui';
@@ -72,7 +73,7 @@ export function FTTHRechargeScreen({ navigation, route }: Props) {
     useEffect(() => {
         if (durationsForSpeed.length === 0) { setPlanId(null); return; }
         if (!durationsForSpeed.some(p => p.id === planId)) {
-            const recommended = durationsForSpeed.find(p => p.isRecommended || p.durationMonths === 12);
+            const recommended = durationsForSpeed.find(p => p.isRecommended || (!p.durationDays && p.durationMonths === 12));
             setPlanId(recommended ? recommended.id : durationsForSpeed[0].id);
         }
     }, [durationsForSpeed, planId]);
@@ -195,7 +196,7 @@ export function FTTHRechargeScreen({ navigation, route }: Props) {
                         {selected && (
                             <View style={styles.baseSummary}>
                                 <View style={{ flex: 1 }}>
-                                    <Text style={styles.baseTitle}>{selected.speedMbps} Mbps · {selected.durationMonths} month{selected.durationMonths === 1 ? '' : 's'}</Text>
+                                    <Text style={styles.baseTitle}>{selected.speedMbps} Mbps · {durationLabel(selected)}</Text>
                                     {pricing.mandatory.length > 0 && (
                                         <Text style={styles.baseIncludes}>
                                             Includes {pricing.mandatory.map(a => `${a.label} ₹${a.amount}`).join(', ')}

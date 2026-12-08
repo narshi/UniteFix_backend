@@ -28,6 +28,7 @@ import {
     users,
 } from "@shared/schema";
 import { withTransaction } from "../lib/transaction";
+import { daysPlanEnd, isDaysPlan, type PlanDuration } from "@shared/ftth-duration";
 import { configService } from "./config.service";
 import { PaymentTrackingService } from "./payment-tracking.service";
 import logger from "../lib/logger";
@@ -146,6 +147,7 @@ export interface RechargeQuote {
     planName: string;
     speedMbps: number;
     durationMonths: number;
+    durationDays: number | null;
     listPricePaise: number;
     discountPaise: number;
     /** Every extra being charged — mandatory ones plus whatever was opted into. */
@@ -271,6 +273,7 @@ export class FtthService {
             planName: plan.name,
             speedMbps: plan.speedMbps,
             durationMonths: plan.durationMonths,
+            durationDays: plan.durationDays ?? null,
             listPricePaise: plan.listPricePaise,
             discountPaise: plan.discountPaise,
             addons,
@@ -309,6 +312,15 @@ export class FtthService {
         const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
         d.setDate(Math.min(day, lastDay));
         return d;
+    }
+
+    /**
+     * When the period bought ends. A days plan ends at 11:59:59 PM IST on its
+     * last day, whatever time it was paid for; a months plan runs to the same
+     * moment N months on, as it always has.
+     */
+    static periodEndFor(periodStart: Date, plan: PlanDuration): Date {
+        return isDaysPlan(plan) ? daysPlanEnd(periodStart, plan.durationDays!) : this.addMonths(periodStart, plan.durationMonths);
     }
 
     // ==================== LEDGER ====================
@@ -425,6 +437,7 @@ export class FtthService {
                 planName: quote.planName,
                 speedMbps: quote.speedMbps,
                 durationMonths: quote.durationMonths,
+                durationDays: quote.durationDays,
                 listPricePaise: quote.listPricePaise,
                 discountPaise: quote.discountPaise,
                 // Frozen, so the receipt survives the operator editing the pack.
@@ -529,7 +542,7 @@ export class FtthService {
 
             const now = new Date();
             const periodStart = this.periodStartFor(connection.validTill, now);
-            const periodEnd = this.addMonths(periodStart, recharge.durationMonths);
+            const periodEnd = this.periodEndFor(periodStart, recharge);
 
             await tx.update(ftthRecharges).set({
                 status: 'success',
@@ -940,6 +953,7 @@ export class FtthService {
             planName: ftthRecharges.planName,
             speedMbps: ftthRecharges.speedMbps,
             durationMonths: ftthRecharges.durationMonths,
+            durationDays: ftthRecharges.durationDays,
             listPricePaise: ftthRecharges.listPricePaise,
             discountPaise: ftthRecharges.discountPaise,
             addonsSnapshot: ftthRecharges.addonsSnapshot,
@@ -1014,6 +1028,7 @@ export class FtthService {
                 name: recharge.planName,
                 speedMbps: recharge.speedMbps,
                 durationMonths: recharge.durationMonths,
+                durationDays: recharge.durationDays ?? null,
                 total: paiseToRupees(recharge.totalPaise),
                 planPrice: paiseToRupees(recharge.listPricePaise),
                 discount: paiseToRupees(recharge.discountPaise),

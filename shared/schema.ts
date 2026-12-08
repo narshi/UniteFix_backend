@@ -1938,6 +1938,9 @@ export const ftthPlans = pgTable("ftth_plans", {
   name: text("name").notNull(),
   speedMbps: integer("speed_mbps").notNull(),
   durationMonths: integer("duration_months").notNull(),
+  // Set for a plan sold in days (30 days, 28 days): it ends 11:59 PM IST on its
+  // last day, and durationMonths holds the nearest month count. See shared/ftth-duration.ts.
+  durationDays: integer("duration_days"),
   listPricePaise: integer("list_price_paise").notNull(),   // GST-inclusive, as the operator quotes it
   discountPaise: integer("discount_paise").notNull().default(0),
   dataLimitGb: integer("data_limit_gb"),                   // null = unlimited / no FUP
@@ -2182,6 +2185,7 @@ export const ftthRecharges = pgTable("ftth_recharges", {
   planName: text("plan_name").notNull(),
   speedMbps: integer("speed_mbps").notNull(),
   durationMonths: integer("duration_months").notNull(),
+  durationDays: integer("duration_days"),   // set when the plan was sold in days
   listPricePaise: integer("list_price_paise").notNull(),
   discountPaise: integer("discount_paise").notNull().default(0),
   // The add-ons actually bought, frozen at purchase: [{label, kind, amountPaise}].

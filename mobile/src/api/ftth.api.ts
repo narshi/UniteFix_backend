@@ -53,6 +53,8 @@ export interface FtthPlan {
     name: string;
     speedMbps: number;
     durationMonths: number;
+    /** Set for a plan sold in days (ends 11:59 PM on the last day). */
+    durationDays?: number | null;
     price: number;
     discount: number;
     finalPrice: number;
@@ -135,6 +137,8 @@ export interface FtthRechargeHistoryItem {
     planName: string;
     speedMbps: number;
     durationMonths: number;
+    /** Set for a plan sold in days (ends 11:59 PM on the last day). */
+    durationDays?: number | null;
     amount: number;
     planPrice: number;
     discount: number;
@@ -164,6 +168,8 @@ export interface FtthRechargeTracking {
         name: string;
         speedMbps: number;
         durationMonths: number;
+        /** Set for a plan sold in days (ends 11:59 PM on the last day). */
+        durationDays?: number | null;
         total: number;
         planPrice: number;
         discount: number;

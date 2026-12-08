@@ -14,6 +14,7 @@ import {
     CheckCircle2, TrendingDown, Clock, Sparkles,
 } from 'lucide-react-native';
 import { FtthPlan } from '../../api/ftth.api';
+import { approxDays, durationLabel, isAnnual as isAnnualPlan, isDaysPlan, perMonthPrice } from '../../utils/ftthDuration';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing, radii, shadows } from '../../theme/spacing';
@@ -28,7 +29,7 @@ export function DurationRangeSelector({ plans, selectedPlanId, onSelectPlan }: P
     if (!plans || plans.length === 0) return null;
 
     const sortedPlans = useMemo(() => {
-        return [...plans].sort((a, b) => a.durationMonths - b.durationMonths);
+        return [...plans].sort((a, b) => approxDays(a) - approxDays(b));
     }, [plans]);
 
     const selectedIndex = Math.max(
@@ -39,9 +40,11 @@ export function DurationRangeSelector({ plans, selectedPlanId, onSelectPlan }: P
 
     // Baseline 1-month rate for savings comparison
     const basePlan = useMemo(() => {
-        return sortedPlans.find((p) => p.durationMonths === 1) || sortedPlans[0];
+        return sortedPlans.find((p) => !isDaysPlan(p) && p.durationMonths === 1) || sortedPlans[0];
     }, [sortedPlans]);
-    const baseMonthlyPrice = Math.round(basePlan.finalPrice / Math.max(1, basePlan.durationMonths));
+    const baseMonthlyPrice = perMonthPrice(basePlan.finalPrice, basePlan);
+    // What this plan would cost at the base rate, for the same length of time.
+    const atBaseRate = (p: FtthPlan) => Math.round((baseMonthlyPrice * approxDays(p)) / 30);
 
     return (
         <View style={styles.container}>
@@ -55,11 +58,11 @@ export function DurationRangeSelector({ plans, selectedPlanId, onSelectPlan }: P
             <View style={styles.cardGrid}>
                 {sortedPlans.map((plan) => {
                     const isSelected = plan.id === activePlan.id;
-                    const isAnnual = plan.isRecommended || plan.durationMonths >= 12;
-                    const monthlyRate = Math.round(plan.finalPrice / plan.durationMonths);
-                    const savings = Math.max(0, (baseMonthlyPrice * plan.durationMonths) - plan.finalPrice);
+                    const isAnnual = plan.isRecommended || isAnnualPlan(plan);
+                    const monthlyRate = perMonthPrice(plan.finalPrice, plan);
+                    const savings = Math.max(0, atBaseRate(plan) - plan.finalPrice);
                     const percentSaved = baseMonthlyPrice > 0 && savings > 0
-                        ? Math.round((savings / (baseMonthlyPrice * plan.durationMonths)) * 100)
+                        ? Math.round((savings / atBaseRate(plan)) * 100)
                         : 0;
 
                     return (
@@ -87,9 +90,11 @@ export function DurationRangeSelector({ plans, selectedPlanId, onSelectPlan }: P
                                 isSelected && styles.cardDurationSelected,
                                 isAnnual && isSelected && styles.cardDurationAnnual,
                             ]}>
-                                {plan.durationMonths >= 12
-                                    ? '1 Year'
-                                    : `${plan.durationMonths} Mo`}
+                                {isDaysPlan(plan)
+                                    ? durationLabel(plan, true)
+                                    : plan.durationMonths >= 12
+                                        ? '1 Year'
+                                        : `${plan.durationMonths} Mo`}
                             </Text>
 
                             {/* Effective monthly rate */}
@@ -135,20 +140,22 @@ export function DurationRangeSelector({ plans, selectedPlanId, onSelectPlan }: P
             {/* ── Active Plan Value Card ── */}
             <View style={[
                 styles.valueCard,
-                (activePlan.isRecommended || activePlan.durationMonths >= 12) && styles.valueCardAnnual,
+                (activePlan.isRecommended || isAnnualPlan(activePlan)) && styles.valueCardAnnual,
             ]}>
                 {/* Card Header */}
                 <View style={styles.valueCardHeader}>
                     <View style={styles.validityRow}>
                         <Clock size={13} color={colors.primary} />
                         <Text style={styles.validityText}>
-                            {activePlan.durationMonths >= 12
-                                ? '12 Months (1 Full Year)'
-                                : `${activePlan.durationMonths} Month${activePlan.durationMonths === 1 ? '' : 's'} Validity`}
+                            {isDaysPlan(activePlan)
+                                ? `${durationLabel(activePlan, true)} Validity · ends 11:59 PM on day ${activePlan.durationDays}`
+                                : activePlan.durationMonths >= 12
+                                    ? '12 Months (1 Full Year)'
+                                    : `${activePlan.durationMonths} Month${activePlan.durationMonths === 1 ? '' : 's'} Validity`}
                         </Text>
                     </View>
 
-                    {(activePlan.isRecommended || activePlan.durationMonths >= 12) && (
+                    {(activePlan.isRecommended || isAnnualPlan(activePlan)) && (
                         <View style={styles.recPill}>
                             <CheckCircle2 size={11} color="#059669" />
                             <Text style={styles.recPillText}>Recommended</Text>
@@ -167,25 +174,25 @@ export function DurationRangeSelector({ plans, selectedPlanId, onSelectPlan }: P
                             )}
                         </View>
                         <Text style={styles.priceTenure}>
-                            Total for {activePlan.durationMonths} {activePlan.durationMonths === 1 ? 'month' : 'months'} (All Taxes Included)
+                            Total for {durationLabel(activePlan)} (All Taxes Included)
                         </Text>
                     </View>
 
                     <View style={styles.effectiveBox}>
                         <Text style={styles.effectiveLabel}>EFFECTIVE</Text>
                         <Text style={styles.effectiveValue}>
-                            ₹{Math.round(activePlan.finalPrice / activePlan.durationMonths)}
+                            ₹{perMonthPrice(activePlan.finalPrice, activePlan)}
                             <Text style={styles.effectiveMo}>/mo</Text>
                         </Text>
                         <Text style={styles.dailyRate}>
-                            ~₹{(activePlan.finalPrice / (activePlan.durationMonths * 30)).toFixed(1)}/day
+                            ~₹{(activePlan.finalPrice / approxDays(activePlan)).toFixed(1)}/day
                         </Text>
                     </View>
                 </View>
 
                 {/* Savings Banner */}
                 {(() => {
-                    const savings = Math.max(0, (baseMonthlyPrice * activePlan.durationMonths) - activePlan.finalPrice);
+                    const savings = Math.max(0, atBaseRate(activePlan) - activePlan.finalPrice);
                     if (savings <= 0) return null;
                     return (
                         <View style={styles.savingsBanner}>
@@ -211,7 +218,7 @@ export function DurationRangeSelector({ plans, selectedPlanId, onSelectPlan }: P
                             {activePlan.speedMbps} Mbps Dedicated Optical Fiber Line
                         </Text>
                     </View>
-                    {(activePlan.durationMonths >= 12 || activePlan.isRecommended) && (
+                    {(isAnnualPlan(activePlan) || activePlan.isRecommended) && (
                         <>
                             <View style={styles.perkRow}>
                                 <CheckCircle2 size={14} color="#059669" />

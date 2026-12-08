@@ -28,6 +28,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useAdminMe } from "@/lib/admin-auth";
 import { ArrowLeft, KeyRound, Pencil, MapPin } from "lucide-react";
 import { format } from "date-fns";
+import { durationLabel } from "@shared/ftth-duration";
 
 interface OperatorDetail {
   id: number;
@@ -49,7 +50,7 @@ interface OperatorDetail {
 
 interface Activity {
   plans: Array<{
-    id: number; name: string; speedMbps: number; durationMonths: number;
+    id: number; name: string; speedMbps: number; durationMonths: number; durationDays?: number | null;
     finalPrice: number; isActive: boolean;
   }>;
   connections: Array<{
@@ -265,7 +266,7 @@ export default function FtthOperatorDetailPage() {
               {activity.plans.map(p => (
                 <li key={p.id} className="flex items-center justify-between gap-3 py-1.5 text-sm">
                   <span className="text-white">
-                    {p.speedMbps} Mbps · {p.durationMonths} month{p.durationMonths === 1 ? "" : "s"}
+                    {p.speedMbps} Mbps · {durationLabel(p)}
                     <span className="text-[hsl(215,20%,55%)]"> — {p.name}</span>
                   </span>
                   <span className={p.isActive ? "text-white" : "text-[hsl(215,20%,45%)] line-through"}>

@@ -14,6 +14,7 @@ import { View, Text, StyleSheet, Modal, Pressable, TouchableOpacity, ScrollView 
 import { X } from 'lucide-react-native';
 import type { FtthPlan, FtthPlanAddon } from '../../api/ftth.api';
 import { colors } from '../../theme/colors';
+import { durationLabel } from '../../utils/ftthDuration';
 import { typography } from '../../theme/typography';
 import { spacing, radii } from '../../theme/spacing';
 
@@ -55,7 +56,7 @@ export function BillSummarySheet({ visible, onClose, plan, mandatory, chosen, to
                         </TouchableOpacity>
                     </View>
                     <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ paddingBottom: spacing.sm }}>
-                        <Line label={`${plan.speedMbps} Mbps broadband`} sub={`${plan.durationMonths} month${plan.durationMonths === 1 ? '' : 's'}`} value={`₹${plan.price}`} />
+                        <Line label={`${plan.speedMbps} Mbps broadband`} sub={durationLabel(plan)} value={`₹${plan.price}`} />
                         {plan.discount > 0 && <Line label="Operator discount" value={`− ₹${plan.discount}`} tone="good" />}
                         {mandatory.map(a => <Line key={a.id} label={a.label} sub={derivation(a) ?? 'Included with the plan'} value={`₹${a.amount}`} />)}
                         {chosen.map(a => <Line key={a.id} label={a.label} sub={derivation(a)} value={`₹${a.amount}`} />)}
