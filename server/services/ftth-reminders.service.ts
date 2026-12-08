@@ -1,10 +1,10 @@
 /**
  * Broadband renewal reminders: every day for the last 5 days of a recharge.
  *
- * Each day from 5 days before the validity ends up to the last day itself, the
- * member the connection belongs to (the one who can recharge it) gets one push
- * and in-app notification, from 9 AM IST: "ends in 5 days" … "ends tomorrow" …
- * "ends tonight at 11:59 PM". Days are IST calendar days.
+ * On each of the last 5 days, the member the connection belongs to (the one
+ * who can recharge it) gets one push and in-app notification, from 9 AM IST:
+ * "5 days left" … "3 days left", "ends tomorrow", "ends tonight at 11:59 PM".
+ * Days left counts today, in IST — the same number the app shows (daysLeftIst).
  *
  * Exactly once: ftth_renewal_reminders has a unique (connection, valid_till,
  * days_left) row, claimed before the notification goes. The job can run every
@@ -20,6 +20,7 @@
 import { and, eq, gt, isNotNull, lte } from 'drizzle-orm';
 import { db } from '../db';
 import { ftthConnections, ftthOperators, ftthRenewalReminders } from '@shared/schema';
+import { daysLeftIst } from '@shared/ftth-duration';
 import { configService } from './config.service';
 import { NotificationService } from './notification.service';
 import logger from '../lib/logger';
@@ -27,8 +28,6 @@ import logger from '../lib/logger';
 const IST_MS = 330 * 60_000;
 const DAY_MS = 86_400_000;
 
-/** The IST calendar day of a moment, as a day number. */
-const istDay = (d: Date) => Math.floor((d.getTime() + IST_MS) / DAY_MS);
 const istHour = (d: Date) => new Date(d.getTime() + IST_MS).getUTCHours();
 
 /** "Wed, 6 Jan" and "11:59 PM", in IST. */
@@ -38,17 +37,17 @@ function istParts(d: Date) {
     return { date, time };
 }
 
-/** The words a member reads. Exported for the test. */
+/** The words a member reads; daysLeft counts today (1 = the last day). Exported for the test. */
 export function renewalMessage(daysLeft: number, validTill: Date, operator: string, ispId: string | null) {
     const { date, time } = istParts(validTill);
     const conn = ispId ? `${operator} connection (ID ${ispId})` : `${operator} connection`;
-    if (daysLeft <= 0) {
+    if (daysLeft <= 1) {
         return {
-            title: `Your broadband plan ends tonight at ${time}`,
+            title: `Your broadband plan ends ${time === '11:59 PM' ? 'tonight' : 'today'} at ${time}`,
             body: `Today is the last day of your ${conn}. Recharge now in UniteFix and your internet keeps running without a break.`,
         };
     }
-    if (daysLeft === 1) {
+    if (daysLeft === 2) {
         return {
             title: 'Your broadband plan ends tomorrow',
             body: `Your ${conn} is active till tomorrow, ${date}, ${time}. Recharge today to stay connected without interruption.`,
@@ -62,7 +61,7 @@ export function renewalMessage(daysLeft: number, validTill: Date, operator: stri
 
 /** `operatorId` narrows a run to one operator (tests). */
 export async function sendFtthRenewalReminders(now = new Date(), opts: { operatorId?: number } = {}): Promise<{ sent: number; checked: number }> {
-    const fromDays = Math.min(30, Math.max(0, Number(await configService.get<number>('FTTH_CONFIG.RENEWAL_REMINDER_FROM_DAYS', 5)) || 0));
+    const fromDays = Math.min(30, Math.max(1, Number(await configService.get<number>('FTTH_CONFIG.RENEWAL_REMINDER_FROM_DAYS', 5)) || 0));
     const hour = Math.min(23, Math.max(0, Number(await configService.get<number>('FTTH_CONFIG.RENEWAL_REMINDER_HOUR_IST', 9)) || 0));
     if (istHour(now) < hour) return { sent: 0, checked: 0 };
 
@@ -88,8 +87,8 @@ export async function sendFtthRenewalReminders(now = new Date(), opts: { operato
     let sent = 0;
     for (const c of rows) {
         const validTill = c.validTill!;
-        const daysLeft = istDay(validTill) - istDay(now);
-        if (daysLeft < 0 || daysLeft > fromDays) continue;
+        const daysLeft = daysLeftIst(validTill, now);
+        if (daysLeft < 1 || daysLeft > fromDays) continue;
         // Claim first: whoever inserts the row sends; a second run, or a second
         // server, finds it there and sends nothing.
         const claimed = await db.insert(ftthRenewalReminders)

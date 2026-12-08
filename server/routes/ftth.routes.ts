@@ -54,7 +54,7 @@ import { FtthService, paiseToRupees, resolveAddon, AddonSelectionError } from ".
 import { configService } from "../services/config.service";
 import { NotificationService } from "../services/notification.service";
 import logger from "../lib/logger";
-import { durationKey, durationLabel, monthsForDays, approxDays, MAX_PLAN_DAYS } from "@shared/ftth-duration";
+import { durationKey, durationLabel, monthsForDays, approxDays, MAX_PLAN_DAYS, daysLeftIst } from "@shared/ftth-duration";
 
 /**
  * Public application form.
@@ -2641,9 +2641,8 @@ export function registerFtthRoutes(app: Express) {
                 data: {
                     connections: rows.map(r => ({
                         ...r,
-                        daysRemaining: r.validTill
-                            ? Math.ceil((r.validTill.getTime() - now) / 86_400_000)
-                            : null,
+                        // IST days, counting today — the same count as the renewal reminders.
+                        daysRemaining: r.validTill ? daysLeftIst(r.validTill) : null,
                         isExpired: r.validTill ? r.validTill.getTime() < now : false,
                     })),
                     pendingIdRequests,

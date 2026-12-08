@@ -28,7 +28,7 @@ import {
     users,
 } from "@shared/schema";
 import { withTransaction } from "../lib/transaction";
-import { daysPlanEnd, isDaysPlan, type PlanDuration } from "@shared/ftth-duration";
+import { daysLeftIst, daysPlanEnd, isDaysPlan, type PlanDuration } from "@shared/ftth-duration";
 import { configService } from "./config.service";
 import { PaymentTrackingService } from "./payment-tracking.service";
 import logger from "../lib/logger";
@@ -837,7 +837,7 @@ export class FtthService {
         const full = () => ({
             ...connection,
             operatorName,
-            daysRemaining: connection.validTill ? Math.ceil((connection.validTill.getTime() - now) / 86_400_000) : null,
+            daysRemaining: connection.validTill ? daysLeftIst(connection.validTill) : null,
             isExpired: connection.validTill ? connection.validTill.getTime() < now : false,
         });
         const masked = (access: string) => ({

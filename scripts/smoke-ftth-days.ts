@@ -101,6 +101,8 @@ async function main() {
         check('the recharge freezes the plan\'s days', first.row.durationDays === 30 && first.row.durationMonths === 1, JSON.stringify({ d: first.row.durationDays, m: first.row.durationMonths }));
         check(`paid today, 30 days ends on day 30 (${addDays(today, 29)}) at 11:59:59 PM`, first.applied.applied && istWall(first.row.periodEnd!) === `${addDays(today, 29)} 23:59:59`, istWall(first.row.periodEnd!));
         check('…and that is the connection\'s validity', iso(await validTill()) === iso(first.row.periodEnd));
+        const listedConn = ((await api.get('/api/ftth/connections', C)).body?.data?.connections ?? []).find((c: any) => c.id === connectionId);
+        check('the app shows "30 days left" (today counts) and not expired', listedConn?.daysRemaining === 30 && listedConn?.isExpired === false, JSON.stringify(listedConn && { d: listedConn.daysRemaining, x: listedConn.isExpired }));
 
         // Renewing opens 15 days before expiry: say 5 days are left.
         await db.update(ftthConnections).set({ validTill: ist(`${addDays(today, 5)}T23:59:59`) }).where(eq(ftthConnections.id, connectionId));

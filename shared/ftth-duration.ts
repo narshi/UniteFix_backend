@@ -49,3 +49,15 @@ export function daysPlanEnd(start: Date, days: number): Date {
     const wall = new Date(start.getTime() + 1000 + IST_MS); // UTC fields now read as IST wall time
     return new Date(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate() + days - 1, 23, 59, 59) - IST_MS);
 }
+
+const istDayNumber = (d: Date) => Math.floor((d.getTime() + IST_MS) / 86_400_000);
+
+/**
+ * Days left on a validity, counting today: a 30-day plan bought today has 30,
+ * its last day has 1 ("ends tonight"), and once it has ended, 0. IST calendar
+ * days — the app's "days left" and the renewal reminders both use this.
+ */
+export function daysLeftIst(validTill: Date, now = new Date()): number {
+    if (validTill.getTime() <= now.getTime()) return 0;
+    return istDayNumber(validTill) - istDayNumber(now) + 1;
+}

@@ -35,6 +35,7 @@ import { useScreenInsets } from '../../theme/layout';
 import { DurationRangeSelector } from '../../components/ftth/DurationRangeSelector';
 import { AddonGroupAccordion } from '../../components/ftth/AddonGroupAccordion';
 import { BillSummarySheet } from '../../components/ftth/BillSummarySheet';
+import { ValidityStrip } from '../../components/ftth/ValidityStrip';
 import { usePlanPricing } from '../../hooks/usePlanPricing';
 
 type Props = NativeStackScreenProps<any, 'FTTHRecharge'>;
@@ -167,14 +168,8 @@ export function FTTHRechargeScreen({ navigation, route }: Props) {
                         </View>
                         <Text style={styles.connectionSub}>{connection.ispConnectionId}</Text>
                     </View>
-                    {connection.validTill && (
-                        <View style={[styles.validityBadge, connection.isExpired && styles.validityBadgeExpired]}>
-                            <Text style={[styles.validityText, connection.isExpired && styles.validityTextExpired]}>
-                                {connection.isExpired ? 'Expired' : `${connection.daysRemaining}d left`}
-                            </Text>
-                        </View>
-                    )}
                 </View>
+                <ValidityStrip connection={connection} />
 
                 {isLoading ? (
                     <View style={styles.loadingContainer}>

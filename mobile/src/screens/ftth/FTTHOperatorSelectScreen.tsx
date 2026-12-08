@@ -22,6 +22,7 @@ import {
 } from 'lucide-react-native';
 import { ftthApi, FtthConnection, FtthOperator } from '../../api/ftth.api';
 import { colors } from '../../theme/colors';
+import { ValidityStrip } from '../../components/ftth/ValidityStrip';
 import { typography } from '../../theme/typography';
 import { spacing, radii, shadows } from '../../theme/spacing';
 import { ScreenHeader, Button } from '../../components/ui';
@@ -276,14 +277,9 @@ export function FTTHOperatorSelectScreen({ navigation }: Props) {
                                                 </View>
                                             </View>
 
-                                            {c.validTill && (
-                                                <View style={[styles.statusBadge, c.isExpired ? styles.statusBadgeExpired : styles.statusBadgeActive]}>
-                                                    <Text style={[styles.statusBadgeText, c.isExpired ? styles.statusBadgeTextExpired : styles.statusBadgeTextActive]}>
-                                                        {c.isExpired ? 'Expired' : `${c.daysRemaining}d left`}
-                                                    </Text>
-                                                </View>
-                                            )}
                                         </View>
+
+                                        {c.ispConnectionId && <ValidityStrip connection={c} compact />}
 
                                         {c.ispConnectionId ? (
                                             <View style={styles.connectionFooterRow}>
