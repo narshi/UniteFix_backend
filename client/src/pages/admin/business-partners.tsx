@@ -62,7 +62,7 @@ type BP = {
     status: string; verticals: string[]; hasPortalLogin: boolean; hasMobileLogin: boolean; ftthOperatorId: number | null;
     credit: { limit: number; outstanding: number; available: number; paymentTermsDays: number };
     payout: { beneficiaryName: string | null; bankLast4: string | null; bankIfsc: string | null; upiId: string | null; automationReady: boolean };
-    approvedAt: string | null; rejectionReason: string | null; notes: string | null; createdAt: string;
+    approvedAt: string | null; rejectedApplication?: boolean; bankChangePending?: boolean; rejectionReason: string | null; notes: string | null; createdAt: string;
 };
 type Vertical = { id: number; code: string; name: string };
 type LedgerLine = { id: string; source: "b2b" | "ftth"; entryType: string; amount: number; description: string | null; b2bOrderId: number | null; createdAt: string };
@@ -215,7 +215,7 @@ export default function BusinessPartnersPage() {
                                     </TableCell>
                                     <TableCell className="text-right tabular-nums">{p.credit.limit > 0 ? p.credit.limit.toLocaleString("en-IN") : <span className="text-muted-foreground">prepaid</span>}</TableCell>
                                     <TableCell className="text-right tabular-nums">{p.credit.outstanding > 0 ? p.credit.outstanding.toLocaleString("en-IN") : "—"}</TableCell>
-                                    <TableCell><Badge variant="secondary" className={STATUS_TONE[p.status]}>{p.status.replace("_", " ")}</Badge></TableCell>
+                                    <TableCell><div className="flex flex-wrap gap-1"><Badge variant="secondary" className={STATUS_TONE[p.status]}>{p.status.replace("_", " ")}</Badge>{p.bankChangePending && <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100">bank change requested</Badge>}</div></TableCell>
                                     <TableCell className="text-right"><Button size="sm" variant="outline" onClick={() => setActive(p)}>Open</Button></TableCell>
                                 </TableRow>
                             ))}
@@ -275,7 +275,9 @@ export default function BusinessPartnersPage() {
                                         )}
                                         {bp.status === "active" && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "/status", method: "PATCH", body: { status: "paused", reason: "Paused by admin" } })}>Pause</Button>}
                                         {bp.status === "paused" && <Button size="sm" onClick={() => act.mutate({ path: "/status", method: "PATCH", body: { status: "active" } })}>Resume</Button>}
-                                        {(bp.status === "active" || bp.status === "paused") && <Button size="sm" variant="ghost" onClick={() => act.mutate({ path: "/status", method: "PATCH", body: { status: "disabled", reason: "Disabled by admin" } })}>Disable</Button>}
+                                        {(bp.status === "active" || bp.status === "paused") && <Button size="sm" variant="ghost" onClick={() => { if (window.confirm(`Disable ${bp.displayName}? Their Hub, operator panel and staff logins stop working at once. Nothing is deleted: you can enable them again here.`)) act.mutate({ path: "/status", method: "PATCH", body: { status: "disabled", reason: "Disabled by admin" } }); }}>Disable</Button>}
+                                        {bp.status === "disabled" && !bp.rejectedApplication && <Button size="sm" onClick={() => act.mutate({ path: "/status", method: "PATCH", body: { status: "active" } })}>Enable</Button>}
+                                        {bp.status === "disabled" && bp.rejectedApplication && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "/status", method: "PATCH", body: { status: "pending_approval" } })}>Reopen application</Button>}
                                     </div>
                                 </TabsContent>
 

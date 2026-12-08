@@ -56,7 +56,8 @@ const approveSchema = z.object({
 });
 
 const statusSchema = z.object({
-    status: z.enum(['active', 'paused', 'disabled']),
+    // pending_approval: reopen a rejected application for review.
+    status: z.enum(['active', 'paused', 'disabled', 'pending_approval']),
     reason: z.string().trim().max(500).optional(),
 });
 
@@ -115,6 +116,8 @@ async function view(bp: typeof businessPartners.$inferSelect) {
             automationReady: !!bp.cashfreeBeneId,
         },
         approvedAt: bp.approvedAt,
+        // A rejected application: reopened for review, never enabled straight away.
+        rejectedApplication: !bp.approvedAt && !!bp.approvedByAdminId,
         rejectionReason: bp.rejectionReason,
         notes: bp.notes,
         createdAt: bp.createdAt,
@@ -146,7 +149,10 @@ export function registerBusinessPartnerRoutes(app: Express) {
             const rows = await db.select().from(businessPartners)
                 .where(where.length ? and(...where) : undefined)
                 .orderBy(desc(businessPartners.createdAt)).limit(300);
-            res.json({ success: true, data: await Promise.all(rows.map(view)) });
+            const { PartnerBankChangeService } = await import('../services/partner-bank-change.service');
+            const bankPending = await PartnerBankChangeService.pendingPartnerIds(rows.map(r => r.id));
+            const views = await Promise.all(rows.map(view));
+            res.json({ success: true, data: views.map(v => ({ ...v, bankChangePending: bankPending.has(v.id) })) });
         } catch (error) { next(error); }
     });
 
@@ -313,6 +319,19 @@ export function registerBusinessPartnerRoutes(app: Express) {
                 const id = Number(req.params.id);
                 const admin = (req as any).admin as { userId: number };
                 const { status, reason } = req.body as z.infer<typeof statusSchema>;
+                const bp = await BusinessPartnerService.byId(id);
+                if (!bp) return res.status(404).json({ success: false, message: 'Business partner not found' });
+                // Enabling is for a partner that was running; a rejected application
+                // (reject() records the reviewer but no approval date) is reopened
+                // for review instead, never switched straight on. Partners carried
+                // over from the old operator records have neither, and can be enabled.
+                const rejectedApplication = !bp.approvedAt && !!bp.approvedByAdminId;
+                if (status === 'active' && (bp.status === 'pending_approval' || (bp.status === 'disabled' && rejectedApplication))) {
+                    return res.status(409).json({ success: false, code: 'NEVER_APPROVED', message: 'This application was never approved. Reopen it and approve it instead.' });
+                }
+                if (status === 'pending_approval' && !(bp.status === 'disabled' && rejectedApplication)) {
+                    return res.status(409).json({ success: false, code: 'NOT_REOPENABLE', message: 'Only a rejected application can be reopened. An approved partner is enabled, not reopened.' });
+                }
                 const updated = await BusinessPartnerService.setStatus(id, status, reason);
                 if (!updated) return res.status(404).json({ success: false, message: 'Business partner not found' });
                 await recordAudit({

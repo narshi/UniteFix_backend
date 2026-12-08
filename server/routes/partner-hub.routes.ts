@@ -13,7 +13,7 @@ import { and, asc, desc, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { partnerVerticals, partnerDocuments, partnerModules, businessPartners, adminUsers } from '@shared/schema';
 import bcrypt from 'bcrypt';
-import { HUB_ROLES, DOC_TYPES, VERTICAL_MODULES, PLAN_LIMITS, MODULE_LABEL, checkGstin } from '@shared/hub';
+import { HUB_ROLES, DOC_TYPES, VERTICAL_MODULES, PLAN_LIMITS, MODULE_LABEL, checkGstin, can } from '@shared/hub';
 import { validateBody } from '../middleware/validate';
 import { operatorApplyLimiter } from '../middleware/rate-limit';
 import { authenticateAdmin, requireSuperAdmin } from '../middleware/auth.middleware';
@@ -154,6 +154,61 @@ export function registerPartnerHubRoutes(app: Express) {
                 message: r.check.status === 'verified' ? 'Bank account verified.' : r.check.status === 'failed' ? r.check.reason : r.check.reason,
                 data: { status: r.partner.bankStatus },
             });
+        } catch (e) { hubError(e, res, next); }
+    });
+
+    // ── Bank account after approval: a change is a request staff approve ──
+
+    app.get('/api/hub/bank', active, hubCan('money:view'), async (req, res, next) => {
+        try {
+            const ctx = (req as HubRequest).hub!;
+            const bp = await BusinessPartnerService.byId(ctx.businessPartnerId);
+            const { PartnerBankChangeService, partnerView } = await import('../services/partner-bank-change.service');
+            const requests = await PartnerBankChangeService.latestFor(ctx.businessPartnerId);
+            res.json({
+                success: true,
+                data: {
+                    current: bp?.bankAccountNumber ? { beneficiaryName: bp.beneficiaryName, last4: bp.bankAccountNumber.slice(-4), ifsc: bp.bankIfsc, status: bp.bankStatus, verifiedAt: bp.bankVerifiedAt } : null,
+                    requests: requests.map(partnerView),
+                    canRequest: can(ctx.role, 'team:manage'),
+                },
+            });
+        } catch (e) { hubError(e, res, next); }
+    });
+
+    app.post('/api/hub/bank/change-requests', active, hubCan('team:manage'), docUpload.single('proof'), async (req, res, next) => {
+        try {
+            const ctx = (req as HubRequest).hub!;
+            if (!req.file) throw new HubError('Attach proof of the new account: a cancelled cheque, passbook front page or a recent bank statement.', 'NO_FILE');
+            const b = req.body ?? {};
+            if (String(b.accountNumber ?? '').replace(/\s+/g, '') !== String(b.confirmAccountNumber ?? '').replace(/\s+/g, '')) {
+                throw new HubError('The two account numbers do not match.', 'ACCOUNT_MISMATCH');
+            }
+            const up = await uploadDocumentBuffer(req.file.buffer, `partner_docs/${ctx.partnerCode}`, req.file.mimetype)
+                .catch((err: Error) => { throw new HubError(`The file could not be stored (${err.message.replace(/^Document upload failed: /, '')}). Try again, or try a different file.`, 'UPLOAD_FAILED', 502); });
+            const { PartnerBankChangeService, partnerView } = await import('../services/partner-bank-change.service');
+            const r = await PartnerBankChangeService.request(ctx.businessPartnerId, ctx.adminUserId ?? null, {
+                beneficiaryName: String(b.beneficiaryName ?? ''), accountNumber: String(b.accountNumber ?? ''), ifsc: String(b.ifsc ?? ''), reason: String(b.reason ?? ''),
+                proof: { url: up.url, fileName: req.file.originalname ?? null },
+            });
+            await recordAudit({ entityType: 'business_partner', entityId: ctx.businessPartnerId, action: 'hub_bank_change_requested', changedBy: ctx.adminUserId, metadata: { requestId: r.row.id, last4: r.row.accountNumber.slice(-4), ifsc: r.row.ifsc, check: r.check.status } });
+            res.status(201).json({
+                success: true,
+                message: r.check.status === 'failed'
+                    ? `Request sent, but the bank did not confirm this account (${r.check.reason}). Check the details — UniteFix may reject it.`
+                    : 'Request sent. UniteFix will check your proof and switch your payouts to the new account. Until then, payouts go to your current account.',
+                data: partnerView(r.row),
+            });
+        } catch (e) { hubError(e, res, next); }
+    });
+
+    app.post('/api/hub/bank/change-requests/:id/cancel', active, hubCan('team:manage'), async (req, res, next) => {
+        try {
+            const ctx = (req as HubRequest).hub!;
+            const { PartnerBankChangeService, partnerView } = await import('../services/partner-bank-change.service');
+            const row = await PartnerBankChangeService.cancel(ctx.businessPartnerId, Number(req.params.id));
+            await recordAudit({ entityType: 'business_partner', entityId: ctx.businessPartnerId, action: 'hub_bank_change_cancelled', changedBy: ctx.adminUserId, metadata: { requestId: row.id } });
+            res.json({ success: true, message: 'Request cancelled.', data: partnerView(row) });
         } catch (e) { hubError(e, res, next); }
     });
 
@@ -367,6 +422,34 @@ export function registerPartnerHubRoutes(app: Express) {
             const row = await PartnerHubService.markBankVerified(Number(req.params.id), admin.userId, reference);
             await recordAudit({ entityType: 'business_partner', entityId: row.id, action: 'hub_bank_verified_manual', changedBy: admin.userId, metadata: { reference } });
             res.json({ success: true, message: 'Bank marked verified.' });
+        } catch (e) { hubError(e, res, next); }
+    });
+
+    // ── Bank account change requests (partner asks, a super admin decides) ──
+
+    app.get('/api/admin/hub/partners/:id/bank-change-requests', authenticateAdmin, async (req, res, next) => {
+        try {
+            const { PartnerBankChangeService, adminView } = await import('../services/partner-bank-change.service');
+            res.json({ success: true, data: (await PartnerBankChangeService.latestFor(Number(req.params.id), 10)).map(adminView) });
+        } catch (e) { hubError(e, res, next); }
+    });
+
+    app.post('/api/admin/hub/partners/:id/bank-change-requests/:reqId/:decision', authenticateAdmin, requireSuperAdmin, async (req, res, next) => {
+        try {
+            const admin = (req as any).admin as { userId: number };
+            const decision = req.params.decision;
+            if (decision !== 'approve' && decision !== 'reject') return res.status(404).json({ success: false, message: 'Not found' });
+            const bpId = Number(req.params.id), id = Number(req.params.reqId);
+            const note = String(req.body?.note ?? '');
+            const { PartnerBankChangeService, adminView } = await import('../services/partner-bank-change.service');
+            if (decision === 'approve') {
+                const r = await PartnerBankChangeService.approve(bpId, id, admin.userId, note);
+                await recordAudit({ entityType: 'business_partner', entityId: bpId, action: 'hub_bank_change_approved', changedBy: admin.userId, metadata: { requestId: id, from: r.request.previousLast4, to: r.request.accountNumber.slice(-4), ifsc: r.request.ifsc, note } });
+                return res.json({ success: true, message: `Approved. Payouts now go to the account ending ${r.request.accountNumber.slice(-4)}.`, data: adminView(r.request) });
+            }
+            const row = await PartnerBankChangeService.reject(bpId, id, admin.userId, note);
+            await recordAudit({ entityType: 'business_partner', entityId: bpId, action: 'hub_bank_change_rejected', changedBy: admin.userId, metadata: { requestId: id, note } });
+            res.json({ success: true, message: 'Rejected. The partner sees your reason; payouts stay on their current account.', data: adminView(row) });
         } catch (e) { hubError(e, res, next); }
     });
 

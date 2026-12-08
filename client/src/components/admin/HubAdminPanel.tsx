@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
 import { MODULE_LABEL, HUB_ROLE_LABEL, type HubModule, type HubRole } from "@shared/hub";
+import { BankChangeRequests } from "./BankChangeRequests";
 
 type HubDetail = {
   id: number; partnerCode: string; status: string; appliedVia: string | null; submittedAt: string | null; hubPlan: "starter" | "pro"; aatoAbove5cr: boolean; fieldFeePercent: number | null; fieldTier: string; sellerTier: string; sellerTierLocked: boolean; sellerScore: number | null; delhiveryPickupName: string | null;
@@ -88,6 +89,7 @@ export default function HubAdminPanel({ partnerId }: { partnerId: number }) {
             <Button size="sm" disabled={bankRef.trim().length < 3} onClick={() => act.mutate({ path: "/bank-verified", body: { reference: bankRef } })}>Mark bank verified</Button>
           </div>
         )}
+        <BankChangeRequests partnerId={partnerId} />
       </div>
 
       <div className="rounded-md border">

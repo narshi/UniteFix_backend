@@ -57,7 +57,7 @@ export function authenticateHub(opts: { allowPending?: boolean } = {}) {
                 if (!bp) return res.status(403).json({ success: false, message: 'This login is not linked to a partner business. Contact UniteFix.' });
                 const ctx = await PartnerHubService.contextForApp(bp, decoded.userId);
                 if (ctx.status !== 'active' && !opts.allowPending) {
-                    return res.status(403).json({ success: false, code: 'PARTNER_NOT_ACTIVE', message: ctx.status === 'pending_approval' ? 'Your application is under review. This opens once UniteFix approves it.' : 'Your partner account is paused. Contact UniteFix.' });
+                    return res.status(403).json({ success: false, code: 'PARTNER_NOT_ACTIVE', message: ctx.status === 'pending_approval' ? 'Your application is under review. This opens once UniteFix approves it.' : ctx.status === 'disabled' ? 'Your partner account has been disabled. Contact UniteFix to have it enabled again.' : 'Your partner account is paused. Contact UniteFix.' });
                 }
                 (req as HubRequest).hub = ctx;
                 return next();
@@ -90,7 +90,7 @@ export function authenticateHub(opts: { allowPending?: boolean } = {}) {
                     success: false, code: 'PARTNER_NOT_ACTIVE',
                     message: ctx.status === 'pending_approval'
                         ? 'Your application is under review. This opens once UniteFix approves it.'
-                        : 'Your partner account is paused. Contact UniteFix.',
+                        : ctx.status === 'disabled' ? 'Your partner account has been disabled. Contact UniteFix to have it enabled again.' : 'Your partner account is paused. Contact UniteFix.',
                 });
             }
             (req as HubRequest).hub = ctx;

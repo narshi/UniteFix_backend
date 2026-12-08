@@ -2044,6 +2044,31 @@ const BLOCKS: Array<[string, string]> = [
       );
       CREATE INDEX IF NOT EXISTS store_addresses_user_idx ON store_addresses(user_id);
     `],
+    ['partner bank change requests', `
+      CREATE TABLE IF NOT EXISTS partner_bank_change_requests (
+        id SERIAL PRIMARY KEY,
+        business_partner_id INTEGER NOT NULL REFERENCES business_partners(id) ON DELETE CASCADE,
+        beneficiary_name TEXT NOT NULL,
+        account_number TEXT NOT NULL,
+        ifsc TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        proof_url TEXT NOT NULL,
+        proof_file_name TEXT,
+        check_status TEXT,
+        check_name_at_bank TEXT,
+        check_reference TEXT,
+        previous_last4 TEXT,
+        previous_ifsc TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        requested_by_admin_user_id INTEGER,
+        decided_by_admin_id INTEGER,
+        decided_at TIMESTAMP,
+        decision_note TEXT,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS partner_bank_change_requests_bp_idx ON partner_bank_change_requests(business_partner_id, id);
+      CREATE UNIQUE INDEX IF NOT EXISTS partner_bank_change_requests_one_open ON partner_bank_change_requests(business_partner_id) WHERE status = 'pending';
+    `],
 ];
 
 export async function runHubMigrations(client: PoolClient): Promise<void> {

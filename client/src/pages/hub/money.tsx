@@ -64,6 +64,117 @@ function PayoutCard() {
   );
 }
 
+type BankInfo = {
+  current: { beneficiaryName: string | null; last4: string; ifsc: string | null; status: string; verifiedAt: string | null } | null;
+  requests: Array<{ id: number; status: "pending" | "approved" | "rejected" | "cancelled"; beneficiaryName: string; last4: string; ifsc: string; reason: string; checkStatus: string | null; decisionNote: string | null; createdAt: string; decidedAt: string | null }>;
+  canRequest: boolean;
+};
+
+const field = "h-9 w-full rounded-md border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.03)] px-3 text-sm text-white";
+
+/**
+ * Where settlements are paid, and asking UniteFix to change it. The account
+ * only switches once UniteFix checks the proof — a stolen password cannot
+ * redirect a payout.
+ */
+function BankCard() {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const { data: b } = useQuery<BankInfo>({ queryKey: ["/api/hub/bank"], queryFn: async () => (await apiRequest("GET", "/api/hub/bank")).data });
+  const empty = { beneficiaryName: "", accountNumber: "", confirmAccountNumber: "", ifsc: "", reason: "" };
+  const [form, setForm] = useState(empty);
+  const [proof, setProof] = useState<File | null>(null);
+  const [open, setOpen] = useState(false);
+  const [sending, setSending] = useState(false);
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["/api/hub/bank"] }); qc.invalidateQueries({ queryKey: ["/api/hub/payouts"] }); };
+
+  const send = async () => {
+    if (!proof) return;
+    setSending(true);
+    try {
+      const fd = new FormData();
+      Object.entries(form).forEach(([k, v]) => fd.append(k, v));
+      fd.append("proof", proof);
+      const res = await fetch("/api/hub/bank/change-requests", { method: "POST", headers: { Authorization: `Bearer ${localStorage.getItem("adminToken") ?? ""}` }, body: fd });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.message ?? `Request failed (${res.status})`);
+      toast({ title: "Request sent", description: body?.message });
+      setForm(empty); setProof(null); setOpen(false); refresh();
+    } catch (e: any) {
+      toast({ title: "Not sent", description: e?.message ?? "Try again.", variant: "destructive" });
+    } finally { setSending(false); }
+  };
+  const cancel = useMutation({
+    mutationFn: async (id: number) => apiRequest("POST", `/api/hub/bank/change-requests/${id}/cancel`),
+    onSuccess: () => { toast({ title: "Request cancelled" }); refresh(); },
+    onError: (e) => toast({ title: "Not cancelled", description: apiErrorMessage(e), variant: "destructive" }),
+  });
+
+  if (!b) return null;
+  const pending = b.requests.find(r => r.status === "pending");
+  const last = b.requests.find(r => r.status !== "pending");
+  const digitsOk = /^\d{9,18}$/.test(form.accountNumber.replace(/\s+/g, ""));
+  const same = form.accountNumber.replace(/\s+/g, "") === form.confirmAccountNumber.replace(/\s+/g, "");
+  const ready = form.beneficiaryName.trim().length >= 3 && digitsOk && same && /^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(form.ifsc.trim()) && form.reason.trim().length >= 5 && !!proof;
+
+  return (
+    <Panel title="Bank account">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        {b.current ? (
+          <>
+            <span className="text-white">{b.current.beneficiaryName ?? "—"}</span>
+            <span className="text-[hsl(215,20%,70%)]">A/c ending {b.current.last4} · {b.current.ifsc}</span>
+            <Chip tone={b.current.status === "verified" ? "good" : b.current.status === "failed" ? "bad" : "warn"}>{b.current.status}</Chip>
+          </>
+        ) : <span className="text-[hsl(215,20%,65%)]">No bank account on file.</span>}
+        {b.canRequest && !pending && !open && (
+          <Button size="sm" variant="outline" className="ml-auto" onClick={() => setOpen(true)}>Request a change</Button>
+        )}
+      </div>
+
+      {pending && (
+        <div className="mt-3 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip tone="warn">Change requested</Chip>
+            <span className="text-white">to A/c ending {pending.last4} · {pending.ifsc}</span>
+            <span className="text-xs text-[hsl(215,20%,60%)]">on {new Date(pending.createdAt).toLocaleDateString("en-IN")}</span>
+            {b.canRequest && <Button size="sm" variant="ghost" className="ml-auto" disabled={cancel.isPending} onClick={() => cancel.mutate(pending.id)}>Cancel request</Button>}
+          </div>
+          <p className="mt-1 text-xs text-[hsl(215,20%,65%)]">UniteFix is checking your proof. Until it is approved, payouts keep going to your current account.</p>
+        </div>
+      )}
+      {!pending && last && last.status !== "cancelled" && (
+        <p className={`mt-2 text-xs ${last.status === "rejected" ? "text-rose-300" : "text-[hsl(215,20%,60%)]"}`}>
+          Your last request (to A/c ending {last.last4}) was {last.status}{last.decidedAt ? ` on ${new Date(last.decidedAt).toLocaleDateString("en-IN")}` : ""}{last.status === "rejected" && last.decisionNote ? `: ${last.decisionNote}` : "."}
+        </p>
+      )}
+      {!b.canRequest && <p className="mt-2 text-xs text-[hsl(215,20%,60%)]">Only the business owner can ask to change the bank account.</p>}
+
+      {open && (
+        <div className="mt-3 space-y-2" data-testid="bank-change-form">
+          <p className="text-xs text-[hsl(215,20%,65%)]">The new account should be in your business's name. UniteFix checks it against the proof before switching your payouts.</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <input aria-label="Account holder name" className={field} placeholder="Account holder name (as the bank has it)" value={form.beneficiaryName} onChange={e => setForm({ ...form, beneficiaryName: e.target.value })} />
+            <input aria-label="IFSC" className={field} placeholder="IFSC, e.g. SBIN0001234" value={form.ifsc} onChange={e => setForm({ ...form, ifsc: e.target.value.toUpperCase() })} maxLength={11} />
+            <input aria-label="New account number" className={field} placeholder="New account number" inputMode="numeric" value={form.accountNumber} onChange={e => setForm({ ...form, accountNumber: e.target.value })} />
+            <input aria-label="Confirm account number" className={field} placeholder="Type the account number again" inputMode="numeric" value={form.confirmAccountNumber} onChange={e => setForm({ ...form, confirmAccountNumber: e.target.value })} onPaste={e => e.preventDefault()} />
+          </div>
+          {form.confirmAccountNumber && !same && <p className="text-xs text-rose-300">The account numbers do not match.</p>}
+          <input aria-label="Reason" className={field} placeholder="Why it is changing (e.g. moved to our new current account)" value={form.reason} maxLength={500} onChange={e => setForm({ ...form, reason: e.target.value })} />
+          <label className="block text-xs text-[hsl(215,20%,70%)]">
+            Proof of the new account — cancelled cheque, passbook front page or a recent bank statement (PDF or photo, up to 8 MB)
+            <input aria-label="Proof" type="file" accept="application/pdf,image/*" className="mt-1 block text-sm text-white" onChange={e => setProof(e.target.files?.[0] ?? null)} />
+          </label>
+          <div className="flex gap-2">
+            <Button disabled={!ready || sending} onClick={send}>{sending ? "Sending…" : "Send request"}</Button>
+            <Button variant="ghost" onClick={() => { setOpen(false); setForm(empty); setProof(null); }}>Cancel</Button>
+          </div>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 export default function HubMoney() {
   const { toast } = useToast();
   const { data: m, isLoading } = useQuery<Money>({ queryKey: ["/api/hub/money"], queryFn: async () => (await apiRequest("GET", "/api/hub/money")).data });
@@ -81,6 +192,8 @@ export default function HubMoney() {
       </div>
 
       <PayoutCard />
+
+      <BankCard />
 
       <Panel title="Settlements">
         {m.settlements.length === 0 ? <Empty icon="account_balance" title="No settlements yet" /> : (

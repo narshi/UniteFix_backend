@@ -233,10 +233,10 @@ export class BusinessPartnerService {
         });
     }
 
-    static async setStatus(id: number, status: 'active' | 'paused' | 'disabled', reason?: string | null) {
+    static async setStatus(id: number, status: 'active' | 'paused' | 'disabled' | 'pending_approval', reason?: string | null) {
         const [updated] = await db.update(businessPartners).set({
             status,
-            rejectionReason: status === 'active' ? null : (reason ?? null),
+            rejectionReason: status === 'active' || status === 'pending_approval' ? null : (reason ?? null),
             updatedAt: new Date(),
         }).where(eq(businessPartners.id, id)).returning();
         return updated ?? null;

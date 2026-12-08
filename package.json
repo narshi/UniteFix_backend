@@ -72,6 +72,7 @@
     "smoke:ftth-days": "tsx scripts/smoke-ftth-days.ts",
     "smoke:ftth-reminders": "tsx scripts/smoke-ftth-reminders.ts",
     "smoke:ftth-receipts": "tsx scripts/smoke-ftth-receipts.ts",
+    "smoke:partner-bank-change": "tsx scripts/smoke-partner-bank-change.ts",
     "smoke:partner-services": "tsx scripts/smoke-partner-services.ts",
     "smoke:partner-mobile-login": "tsx scripts/smoke-partner-mobile-login.ts",
     "smoke:refund-status": "tsx scripts/smoke-refund-status.ts",

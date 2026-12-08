@@ -320,7 +320,7 @@ export class PartnerHubService {
         const bp = await BusinessPartnerService.byId(bpId);
         if (!bp) throw new HubError('Not found', 'NOT_FOUND', 404);
         if (bp.status === 'active' && bp.bankStatus === 'verified') {
-            throw new HubError('Your verified bank account can only be changed by UniteFix. Raise a support request.', 'BANK_LOCKED', 409);
+            throw new HubError('Your verified bank account can only be changed through a request: Money → Bank account → Request a change.', 'BANK_LOCKED', 409);
         }
         const acct = input.accountNumber.replace(/\s+/g, '');
         if (!/^\d{9,18}$/.test(acct)) throw new HubError('Account number must be 9 to 18 digits.', 'BAD_ACCOUNT');

@@ -2142,6 +2142,35 @@ export const ftthRenewalReminders = pgTable("ftth_renewal_reminders", {
 }, (t) => ({ onceIdx: uniqueIndex("ftth_renewal_reminders_once").on(t.connectionId, t.validTill, t.daysLeft) }));
 
 /**
+ * A partner asking UniteFix to change the bank account its settlements go to.
+ * The account on business_partners changes only when a super admin approves,
+ * after matching the proof (cancelled cheque / passbook / statement), so a
+ * stolen Hub password cannot redirect a payout. One open request per partner.
+ */
+export const partnerBankChangeRequests = pgTable("partner_bank_change_requests", {
+  id: serial("id").primaryKey(),
+  businessPartnerId: integer("business_partner_id").notNull().references((): any => businessPartners.id, { onDelete: 'cascade' }),
+  beneficiaryName: text("beneficiary_name").notNull(),
+  accountNumber: text("account_number").notNull(),
+  ifsc: text("ifsc").notNull(),
+  reason: text("reason").notNull(),
+  proofUrl: text("proof_url").notNull(),
+  proofFileName: text("proof_file_name"),
+  // The automatic bank check at request time: verified | failed | manual (not configured).
+  checkStatus: text("check_status"),
+  checkNameAtBank: text("check_name_at_bank"),
+  checkReference: text("check_reference"),
+  previousLast4: text("previous_last4"),
+  previousIfsc: text("previous_ifsc"),
+  status: text("status").notNull().default('pending'),   // pending | approved | rejected | cancelled
+  requestedByAdminUserId: integer("requested_by_admin_user_id"),
+  decidedByAdminId: integer("decided_by_admin_id"),
+  decidedAt: timestamp("decided_at"),
+  decisionNote: text("decision_note"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+/**
  * The operator's receipt for a paid recharge: a tax invoice (or bill of supply)
  * in the operator's own series, issued to the customer. One per recharge.
  */
