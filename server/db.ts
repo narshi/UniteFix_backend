@@ -136,6 +136,19 @@ export async function runStartupMigrations(): Promise<void> {
     await client.query(`ALTER TABLE ftth_plans ADD COLUMN IF NOT EXISTS duration_days INTEGER;`);
     await client.query(`ALTER TABLE ftth_recharges ADD COLUMN IF NOT EXISTS duration_days INTEGER;`);
 
+    // 6c. Broadband renewal reminders sent (one per connection, validity end and day).
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ftth_renewal_reminders (
+        id SERIAL PRIMARY KEY,
+        connection_id INTEGER NOT NULL REFERENCES ftth_connections(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL,
+        valid_till TIMESTAMP NOT NULL,
+        days_left INTEGER NOT NULL,
+        sent_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `);
+    await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS ftth_renewal_reminders_once ON ftth_renewal_reminders (connection_id, valid_till, days_left);`);
+
     // 7. employees.negative_balance_flag
     //
     // NOT this feature's column — it was added to shared/schema.ts without a

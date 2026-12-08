@@ -2126,6 +2126,21 @@ export const ftthConnectionPhones = pgTable("ftth_connection_phones", {
 }, (t) => ({ connIdx: index("ftth_conn_phones_conn_idx").on(t.connectionId) }));
 export type FtthConnectionPhone = typeof ftthConnectionPhones.$inferSelect;
 
+/**
+ * Renewal reminders already sent: one row per connection, validity end and day
+ * (5 days left … ends today). The unique key is what makes the job send each
+ * reminder once, however often it runs or the server restarts; a recharge
+ * moves valid_till, so the next period gets its own reminders.
+ */
+export const ftthRenewalReminders = pgTable("ftth_renewal_reminders", {
+  id: serial("id").primaryKey(),
+  connectionId: integer("connection_id").notNull().references(() => ftthConnections.id, { onDelete: 'cascade' }),
+  userId: integer("user_id").notNull(),
+  validTill: timestamp("valid_till").notNull(),
+  daysLeft: integer("days_left").notNull(),
+  sentAt: timestamp("sent_at").notNull().defaultNow(),
+}, (t) => ({ onceIdx: uniqueIndex("ftth_renewal_reminders_once").on(t.connectionId, t.validTill, t.daysLeft) }));
+
 /** "I'm already a customer" — map an existing ISP account to a UniteFix login. */
 export const ftthIdRequests = pgTable("ftth_id_requests", {
   id: serial("id").primaryKey(),

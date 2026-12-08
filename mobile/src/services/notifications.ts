@@ -271,6 +271,10 @@ export class NotificationService {
             case 'news_alert':
                 return { stack: 'CustomerMain', screen: 'NewsAlert', params: { alertId: Number(data.alertId) }, anyStack: true };
 
+            // ── Broadband: the plan ends within 5 days — straight to recharge ──
+            case 'ftth_renewal_reminder':
+                return { stack: 'CustomerMain', screen: 'FTTHRecharge', params: { connectionId: Number(data.connectionId) }, anyStack: true };
+
             // ── Service expert: assignments ────────────────────────────
             case 'assignment_new':
             case 'assignment_reassigned':

@@ -29,7 +29,7 @@ import {
     Info,
     Briefcase,
     ShieldCheck,
-    Megaphone, Newspaper } from 'lucide-react-native';
+    Megaphone, Newspaper, Wifi } from 'lucide-react-native';
 import {
     useNotifications,
     useMarkNotificationRead,
@@ -58,6 +58,7 @@ function getNotificationIcon(type: string) {
     if (type.startsWith('order')) return Package;
     if (type === 'marketing') return Megaphone;
     if (type === 'news_edition') return Newspaper;
+    if (type.startsWith('ftth')) return Wifi;
     return Info;
 }
 
@@ -124,6 +125,12 @@ export function NotificationsScreen({ navigation }: Props) {
         // A new edition of a paper the reader follows.
         if (type === 'news_edition') {
             if (data.editionId != null) navigation.navigate('NewsReader', { editionId: Number(data.editionId) });
+            return;
+        }
+
+        // Broadband about to run out: open its recharge.
+        if (type === 'ftth_renewal_reminder') {
+            if (data.connectionId != null) navigation.navigate('FTTHRecharge', { connectionId: Number(data.connectionId) });
             return;
         }
 

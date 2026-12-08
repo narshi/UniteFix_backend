@@ -665,57 +665,14 @@ async function expireAbandonedBookings(): Promise<void> {
 
 // ==================== FTTH RENEWAL REMINDERS ====================
 /**
- * Nudge customers whose broadband validity is about to run out.
- *
- * Keyed on the exact DAY the connection expires, not a range, so a connection
- * expiring in 7 days is reminded once at 7, once at 3 and once at 1 — never
- * every run in between. The offsets come from
- * FTTH_CONFIG.RENEWAL_REMINDER_DAYS so they are tunable without a deploy.
- *
- * Runs daily. Idempotent within a day because the window is a single calendar
- * day; a second run on the same day would re-notify, which is why the interval
- * is DAY and not something shorter.
+ * Each of the last 5 days of a broadband recharge, once a day, from 9 AM IST —
+ * see ftth-reminders.service.ts. (It used to send at 7, 3 and 1 days on a
+ * 24-hour timer that restarted, and re-sent, with every deploy.)
  */
 async function remindFtthRenewals(): Promise<void> {
     try {
-        const { configService } = await import("./config.service");
-        const raw = (await configService.get<string>('FTTH_CONFIG.RENEWAL_REMINDER_DAYS')) || '7,3,1';
-        const offsets = raw.split(',')
-            .map(s => parseInt(s.trim(), 10))
-            .filter(n => Number.isFinite(n) && n >= 0);
-
-        if (offsets.length === 0) return;
-
-        for (const days of offsets) {
-            // Compared in Postgres against the connection's own timestamp, for the
-            // same timezone reason documented in expireAbandonedBookings above.
-            const rows = await db.execute(sql`
-                SELECT c.id, c.user_id, c.valid_till, o.company_name
-                FROM ftth_connections c
-                JOIN ftth_operators o ON o.id = c.operator_id
-                WHERE c.status = 'active'
-                  AND c.valid_till IS NOT NULL
-                  AND c.valid_till::date = (CURRENT_DATE + ${days} * INTERVAL '1 day')::date
-            `) as any;
-
-            const due = (Array.isArray(rows) ? rows : rows?.rows || []) as Array<{
-                id: number; user_id: number; valid_till: string; company_name: string;
-            }>;
-
-            for (const row of due) {
-                NotificationService.notify(
-                    row.user_id,
-                    days === 0 ? 'Your broadband expires today' : `Your broadband expires in ${days} day${days === 1 ? '' : 's'}`,
-                    `Recharge your ${row.company_name} connection in the UniteFix app to stay online.`,
-                    'ftth_renewal_reminder',
-                    { connectionId: row.id, daysRemaining: days },
-                );
-            }
-
-            if (due.length > 0) {
-                logger.info(`[CRON] Sent ${due.length} FTTH renewal reminder(s) at T-${days}d`);
-            }
-        }
+        const { sendFtthRenewalReminders } = await import("./ftth-reminders.service");
+        await sendFtthRenewalReminders();
     } catch (error: any) {
         logger.error('[CRON] FTTH renewal reminders failed', { error: error.message });
     }
@@ -838,9 +795,6 @@ export function startBackgroundJobs(): void {
     intervals.push(setInterval(remindPendingAssignments, FIFTEEN_MINUTES));
     setTimeout(remindPendingAssignments, 90000);
 
-    // FTTH renewal reminders, once a day. Daily and not more often because the
-    // job keys on the exact expiry DATE — running it twice in a day would send
-    // the same reminder twice.
     // Wallet reconciliation, every six hours.
     //
     // The balance is a parallel number to the ledger, written by twelve code
@@ -853,7 +807,10 @@ export function startBackgroundJobs(): void {
     intervals.push(setInterval(reconciliationSweep, SIX_HOURS));
     setTimeout(reconciliationSweep, 180000);
 
-    intervals.push(setInterval(remindFtthRenewals, DAY));
+    // Broadband renewal reminders: each of the last 5 days, from 9 AM IST.
+    // Every 15 minutes is safe: each reminder is claimed once in
+    // ftth_renewal_reminders, so restarts and repeat runs send nothing twice.
+    intervals.push(setInterval(remindFtthRenewals, FIFTEEN_MINUTES));
     setTimeout(remindFtthRenewals, 120000);
 
     // Release recharges abandoned at the payment sheet, so a customer who
@@ -861,7 +818,7 @@ export function startBackgroundJobs(): void {
     intervals.push(setInterval(expireAbandonedFtthRecharges, FIFTEEN_MINUTES));
     setTimeout(expireAbandonedFtthRecharges, 150000);
 
-    logger.info('[CRON] Background jobs scheduled: wallet-release(1h), return-expiry(1h), otp-cleanup(24h), notification-cleanup(7d), low-stock-alerts(6h), refresh-token-cleanup(24h), assignment-timeout(15m), assignment-reminder(15m), abandoned-bookings(15m), ftth-renewal-reminders(24h), ftth-abandoned-recharges(15m), wallet-reconciliation(6h)');
+    logger.info('[CRON] Background jobs scheduled: wallet-release(1h), return-expiry(1h), otp-cleanup(24h), notification-cleanup(7d), low-stock-alerts(6h), refresh-token-cleanup(24h), assignment-timeout(15m), assignment-reminder(15m), abandoned-bookings(15m), ftth-renewal-reminders(15m, once per day each), ftth-abandoned-recharges(15m), wallet-reconciliation(6h)');
 }
 
 /**

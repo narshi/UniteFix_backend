@@ -40,7 +40,16 @@ import { usePlanPricing } from '../../hooks/usePlanPricing';
 type Props = NativeStackScreenProps<any, 'FTTHRecharge'>;
 
 export function FTTHRechargeScreen({ navigation, route }: Props) {
-    const connection = route.params?.connection as FtthConnection;
+    // Opened from the app: the connection comes with it. Opened from a renewal
+    // reminder: only its id does, and the member's own connections supply the rest.
+    const passed = route.params?.connection as FtthConnection | undefined;
+    const wantedId = Number(route.params?.connectionId) || null;
+    const { data: mine, isLoading: findingConnection } = useQuery({
+        queryKey: ['ftth', 'connections'],
+        queryFn: () => ftthApi.getConnections(),
+        enabled: !passed && !!wantedId,
+    });
+    const connection = (passed ?? mine?.connections?.find(c => c.id === wantedId)) as FtthConnection;
     const { bottomBar } = useScreenInsets();
     const queryClient = useQueryClient();
 
@@ -124,6 +133,15 @@ export function FTTHRechargeScreen({ navigation, route }: Props) {
         return (
             <View style={styles.screen}>
                 <ScreenHeader title="Broadband Recharge" onBack={() => navigation.goBack()} />
+                {findingConnection ? (
+                    <ActivityIndicator style={{ marginTop: spacing.xl }} color={colors.primary} />
+                ) : wantedId ? (
+                    <View style={{ padding: spacing.lg }}>
+                        <Text style={styles.emptyText}>
+                            This connection is no longer linked to your number. Open Broadband to see your connections.
+                        </Text>
+                    </View>
+                ) : null}
             </View>
         );
     }
