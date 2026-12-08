@@ -149,6 +149,15 @@ export async function runStartupMigrations(): Promise<void> {
     `);
     await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS ftth_renewal_reminders_once ON ftth_renewal_reminders (connection_id, valid_till, days_left);`);
 
+    // 6d. The operator's receipt (tax invoice / bill of supply) for each paid recharge.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS ftth_recharge_receipts (
+        recharge_id INTEGER PRIMARY KEY REFERENCES ftth_recharges(id) ON DELETE CASCADE,
+        document_id INTEGER NOT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `);
+
     // 7. employees.negative_balance_flag
     //
     // NOT this feature's column — it was added to shared/schema.ts without a

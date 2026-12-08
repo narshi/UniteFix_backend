@@ -22,6 +22,7 @@ import OperatorCoverage from "@/pages/operator/coverage";
 import OperatorCustomers from "@/pages/operator/customers";
 import OperatorLeads from "@/pages/operator/leads";
 import OperatorSettlements from "@/pages/operator/settlements";
+import OperatorRecharges from "@/pages/operator/recharges";
 import OperatorOverview from "@/pages/operator/overview";
 import { HubPartsCatalogue, HubPartsOrders, HubPartsOrderDetail, HubPartsConsignment } from "@/pages/hub/parts";
 import HubPurchases from "@/pages/hub/purchases";
@@ -73,6 +74,7 @@ export const HUB_ENTRIES: HubEntry[] = [
   { path: "/partner/broadband/coverage", aliases: ["/operator/coverage"], component: OperatorCoverage, module: "broadband", perm: "ops:manage", nav: { group: "Broadband", label: "Coverage", icon: "map" } },
   { path: "/partner/broadband/subscribers", aliases: ["/operator/customers"], component: OperatorCustomers, module: "broadband", perm: "ops:view", nav: { group: "Broadband", label: "Subscribers", icon: "people" } },
   { path: "/partner/broadband/leads", aliases: ["/operator/leads"], component: OperatorLeads, module: "broadband", perm: "ops:view", nav: { group: "Broadband", label: "Leads", icon: "person_add" } },
+  { path: "/partner/broadband/recharges", component: OperatorRecharges, module: "broadband", perm: "ops:view", nav: { group: "Broadband", label: "Recharge history", icon: "receipt_long" } },
   { path: "/partner/broadband/settlements", aliases: ["/operator/settlements"], component: OperatorSettlements, module: "broadband", perm: "money:view", nav: { group: "Broadband", label: "Recharge settlements", icon: "account_balance" } },
 
   // Phase 4 — field service in the partner's own territory.

@@ -1910,6 +1910,8 @@ export function registerFtthRoutes(app: Express) {
                 createdAt: ftthRecharges.createdAt,
                 ispConnectionId: ftthConnections.ispConnectionId,
                 customerName: ftthConnections.customerName,
+                customerPhone: ftthConnections.customerPhone,
+                addonsTotalPaise: ftthRecharges.addonsTotalPaise,
             })
                 .from(ftthRecharges)
                 .innerJoin(ftthConnections, eq(ftthConnections.id, ftthRecharges.connectionId))
@@ -1920,14 +1922,58 @@ export function registerFtthRoutes(app: Express) {
                 .orderBy(desc(ftthRecharges.createdAt))
                 .limit(500);
 
+            const { FtthReceiptService } = await import('../services/ftth-receipts.service');
+            const receipts = await FtthReceiptService.numbersFor(rows.map(r => r.id));
+            // When each was paid, from its ledger entry (read through nowFilledMs: the column is filled by now()).
+            const { nowFilledMs } = await import('../lib/db-time');
+            const paid = rows.length ? await db.select({ rechargeId: ftthOperatorLedger.rechargeId, ms: nowFilledMs(ftthOperatorLedger.createdAt) })
+                .from(ftthOperatorLedger)
+                .where(and(eq(ftthOperatorLedger.operatorId, operatorId), eq(ftthOperatorLedger.entryType, 'recharge_collected'),
+                    inArray(ftthOperatorLedger.rechargeId, rows.map(r => r.id)))) : [];
+            const paidAt = new Map(paid.map(p => [p.rechargeId, new Date(Number(p.ms)).toISOString()]));
             res.json({
                 success: true,
                 data: rows.map(r => ({
                     ...r,
+                    durationLabel: durationLabel({ durationMonths: r.durationMonths, durationDays: r.durationDays }),
+                    receiptNumber: receipts.get(r.id)?.number ?? null,
+                    paidAt: paidAt.get(r.id) ?? null,
                     youReceive: paiseToRupees(r.operatorPayablePaise),
                     customerPaid: paiseToRupees(r.totalPaise),
                 })),
             });
+        } catch (error) { next(error); }
+    });
+
+    /**
+     * GET /api/ftth/admin/recharges/:id/receipt
+     *
+     * The operator's receipt to its customer for a paid recharge, as a PDF:
+     * a tax invoice (or bill of supply) in the operator's own series. Issued at
+     * payment; a recharge from before receipts existed gets it here, once.
+     */
+    app.get("/api/ftth/admin/recharges/:id/receipt", authenticateOperator, async (req: Request, res: Response, next: NextFunction) => {
+        try {
+            const { operatorId } = (req as any).operator;
+            const id = parseInt(req.params.id, 10);
+            if (!Number.isFinite(id)) return res.status(404).json({ success: false, message: 'Recharge not found.' });
+            const { FtthReceiptService, ReceiptError } = await import('../services/ftth-receipts.service');
+            const { TaxDocumentService } = await import('../services/tax-documents.service');
+            const { renderTaxDocumentPdf } = await import('../services/tax-document-pdf');
+            let doc;
+            try {
+                doc = await FtthReceiptService.ensure(id, { operatorId });
+            } catch (e: any) {
+                if (e instanceof ReceiptError) return res.status(e.status).json({ success: false, code: e.code, message: e.message });
+                throw e;
+            }
+            const found = await TaxDocumentService.withLines(doc.id);
+            if (!found) return res.status(404).json({ success: false, message: 'Receipt not found.' });
+            const pdf = await renderTaxDocumentPdf(found.doc, found.lines);
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', `attachment; filename="${found.doc.number.replace(/\//g, '-')}.pdf"`);
+            res.setHeader('X-Receipt-Number', found.doc.number);
+            res.send(pdf);
         } catch (error) { next(error); }
     });
 

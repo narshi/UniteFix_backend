@@ -193,7 +193,9 @@ export class PartnerSalesService {
     static async invoicesThisMonth(bpId: number) {
         const start = new Date(); start.setDate(1); start.setHours(0, 0, 0, 0);
         const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(taxDocuments)
-            .where(and(eq(taxDocuments.issuerPartnerId, bpId), eq(taxDocuments.issuer, 'partner'), inArray(taxDocuments.docKind, ['tax_invoice', 'bill_of_supply']), gte(taxDocuments.issuedAt, start)));
+            .where(and(eq(taxDocuments.issuerPartnerId, bpId), eq(taxDocuments.issuer, 'partner'), inArray(taxDocuments.docKind, ['tax_invoice', 'bill_of_supply']), gte(taxDocuments.issuedAt, start),
+                // Broadband recharge receipts are issued for the partner automatically; they never use up its invoices.
+                ne(taxDocuments.purpose, 'ftth_recharge')));
         return n;
     }
 

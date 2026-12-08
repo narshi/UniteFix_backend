@@ -514,6 +514,24 @@ export class FtthService {
         amountPaise?: number;
         method?: string;
     }): Promise<{ applied: boolean; rechargeId?: number; reason?: string }> {
+        const result = await this.applyCaptureTx(params);
+        // The operator's receipt to the customer, once the payment has landed.
+        // Never in the payment's transaction: a receipt problem must not undo a
+        // recharge, and one missed here is issued on its first download.
+        if (result.applied && result.rechargeId) {
+            const { FtthReceiptService } = await import('./ftth-receipts.service');
+            FtthReceiptService.issueQuietly(result.rechargeId);
+        }
+        return result;
+    }
+
+    private static async applyCaptureTx(params: {
+        razorpayOrderId?: string | null;
+        razorpayPaymentId: string;
+        rechargeId?: number | null;
+        amountPaise?: number;
+        method?: string;
+    }): Promise<{ applied: boolean; rechargeId?: number; reason?: string }> {
         const { razorpayOrderId, razorpayPaymentId, amountPaise, method } = params;
 
         return withTransaction(async (tx) => {

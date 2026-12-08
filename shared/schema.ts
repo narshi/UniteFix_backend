@@ -2141,6 +2141,16 @@ export const ftthRenewalReminders = pgTable("ftth_renewal_reminders", {
   sentAt: timestamp("sent_at").notNull().defaultNow(),
 }, (t) => ({ onceIdx: uniqueIndex("ftth_renewal_reminders_once").on(t.connectionId, t.validTill, t.daysLeft) }));
 
+/**
+ * The operator's receipt for a paid recharge: a tax invoice (or bill of supply)
+ * in the operator's own series, issued to the customer. One per recharge.
+ */
+export const ftthRechargeReceipts = pgTable("ftth_recharge_receipts", {
+  rechargeId: integer("recharge_id").primaryKey().references(() => ftthRecharges.id, { onDelete: 'cascade' }),
+  documentId: integer("document_id").notNull(),   // tax_documents.id
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
 /** "I'm already a customer" — map an existing ISP account to a UniteFix login. */
 export const ftthIdRequests = pgTable("ftth_id_requests", {
   id: serial("id").primaryKey(),
