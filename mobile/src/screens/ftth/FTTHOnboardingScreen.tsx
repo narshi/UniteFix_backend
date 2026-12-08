@@ -155,7 +155,7 @@ export function FTTHOnboardingScreen({ navigation, route }: Props) {
                                 onChangeText={(v: string) => setForm({ ...form, address: v })} placeholder="Helps them find you faster" />
                             <Input label="Your customer ID (optional)" value={form.ispId}
                                 onChangeText={(v: string) => setForm({ ...form, ispId: v })}
-                                placeholder="If you know it — e.g. POORVI-9912" />
+                                placeholder="If you know it — it is on your bill or SMS" />
 
                             <Button
                                 title={idMutation.isPending ? 'Sending…' : 'Request account link'}

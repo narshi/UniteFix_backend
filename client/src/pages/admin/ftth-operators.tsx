@@ -355,7 +355,7 @@ export default function FtthOperatorsPage() {
                 id="op-username"
                 value={approveForm.username}
                 onChange={(e) => setApproveForm({ ...approveForm, username: e.target.value })}
-                placeholder="poorvicomputers"
+                placeholder="companyname"
               />
             </div>
             <div className="grid grid-cols-2 gap-3">

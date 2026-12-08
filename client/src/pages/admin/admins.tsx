@@ -529,7 +529,7 @@ export default function AdminsPage() {
                   <Label htmlFor="op-company">Company name</Label>
                   <Input id="op-company" value={accountForm.companyName}
                     onChange={e => setAccountForm({ ...accountForm, companyName: e.target.value })}
-                    placeholder="Poorvi Computers" />
+                    placeholder="Company name" />
                 </div>
                 <div>
                   <Label htmlFor="op-phone">Contact phone</Label>

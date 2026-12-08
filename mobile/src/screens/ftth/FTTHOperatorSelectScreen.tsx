@@ -61,6 +61,8 @@ export function FTTHOperatorSelectScreen({ navigation }: Props) {
 
     const operators = operatorsQuery.data?.data ?? [];
     const noPincode = operatorsQuery.data?.meta?.reason === 'NO_PINCODE';
+    // The hint names the operator the customer picked (always one serving their area), never another business.
+    const selectedOperatorName = operators.find(o => o.id === selectedOperatorId)?.companyName ?? null;
     const connections = connectionsQuery.data?.connections ?? [];
     const pendingIdRequests = connectionsQuery.data?.pendingIdRequests ?? [];
     const pendingLeads = connectionsQuery.data?.pendingLeads ?? [];
@@ -216,7 +218,7 @@ export function FTTHOperatorSelectScreen({ navigation }: Props) {
                                     <Search size={18} color={colors.textSecondary} style={styles.inputIcon} />
                                     <TextInput
                                         style={styles.textInput}
-                                        placeholder="e.g. POORVI-9912 or 10-digit mobile"
+                                        placeholder={selectedOperatorName ? `Your ${selectedOperatorName} customer ID or mobile number` : "Your customer ID or registered mobile number"}
                                         placeholderTextColor={colors.textSecondary}
                                         value={searchQuery}
                                         onChangeText={setSearchQuery}

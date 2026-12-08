@@ -10,9 +10,10 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
 import { eq, inArray } from 'drizzle-orm';
 import { bootServer, client, check, summary, db } from './lib/hub-test-kit';
-import { users, adminUsers, ftthOperators, ftthConnections, ftthPlans, ftthIdRequests } from '../shared/schema';
+import { users, adminUsers, ftthOperators, ftthOperatorPincodes, serviceablePincodes, ftthConnections, ftthPlans, ftthIdRequests } from '../shared/schema';
 
 const stamp = Date.now().toString(36);
+const AREA = `95${String(Date.now()).slice(-4)}`;   // this test's own area pincode
 const n9 = () => String(Date.now() + Math.floor(Math.random() * 1e6)).slice(-9);
 const userIds: number[] = [], adminIds: number[] = [];
 let operatorId = 0;
@@ -29,11 +30,13 @@ async function main() {
         adminIds.push(admin.id);
         const [op] = await db.insert(ftthOperators).values({ adminUserId: admin.id, companyName: 'QA Access ISP', contactEmail: `qa_ra_${stamp}@example.test`, contactPhone: `9${n9()}`, status: 'active' } as any).returning();
         operatorId = op.id;
+        await db.insert(serviceablePincodes).values({ pincode: AREA, area: 'QA Access Area', isActive: true } as any).onConflictDoNothing();
+        await db.insert(ftthOperatorPincodes).values({ operatorId, pincode: AREA });
         const T = jwt.sign({ userId: admin.id, role: 'operator' }, SECRET, { expiresIn: '1h' });
         const [plan] = await db.insert(ftthPlans).values({ operatorId, name: 'QA 50', speedMbps: 50, durationMonths: 1, listPricePaise: 49900, isActive: true } as any).returning();
         const member = async (name: string) => {
             const phone = `9${n9()}`;
-            const [u] = await db.insert(users).values({ phone: `+91${phone}`, username: name, role: 'user', isActive: true, email: `qa.ra.${stamp}.${userIds.length}@example.test` } as any).returning();
+            const [u] = await db.insert(users).values({ phone: `+91${phone}`, username: name, role: 'user', isActive: true, pinCode: AREA, email: `qa.ra.${stamp}.${userIds.length}@example.test` } as any).returning();
             userIds.push(u.id);
             return { id: u.id, phone, token: jwt.sign({ userId: u.id, role: 'user' }, SECRET, { expiresIn: '1h' }) };
         };
@@ -71,7 +74,7 @@ async function main() {
         const c2 = b.body.data.id;
         const grab = await lookup(stranger, `QARA-${stamp}-2`);
         check('a member whose number is not the one on file cannot claim an unlinked connection by typing its ID', (await conn(c2)).userId === null && grab.body.data?.access === 'other_number', JSON.stringify(grab.body).slice(0, 300));
-        const [real] = await db.insert(users).values({ phone: realPhone, username: 'QA Real', role: 'user', isActive: true } as any).returning();
+        const [real] = await db.insert(users).values({ phone: realPhone, username: 'QA Real', role: 'user', isActive: true, pinCode: AREA } as any).returning();
         userIds.push(real.id);
         const realM = { id: real.id, phone: realPhone, token: jwt.sign({ userId: real.id, role: 'user' }, SECRET, { expiresIn: '1h' }) };
         const mine = await lookup(realM, `QARA-${stamp}-2`);
@@ -152,7 +155,9 @@ main().catch(e => { console.error(e); check('no crash', false, e?.message); }).f
         `DELETE FROM ftth_id_requests WHERE operator_id = ${op}`,
         `DELETE FROM ftth_connections WHERE operator_id = ${op}`,
         `DELETE FROM ftth_plans WHERE operator_id = ${op}`,
+        `DELETE FROM ftth_operator_pincodes WHERE operator_id = ${op}`,
         `DELETE FROM ftth_operators WHERE id = ${op}`,
+        `DELETE FROM serviceable_pincodes WHERE pincode = '${AREA}'`,
         `DELETE FROM notifications WHERE user_id IN (${uids})`,
         `DELETE FROM audit_logs WHERE entity_type = 'ftth_connection' AND (metadata->>'operatorId')::int = ${op}`,
         `DELETE FROM users WHERE id IN (${uids})`,

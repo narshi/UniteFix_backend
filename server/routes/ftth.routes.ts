@@ -34,6 +34,7 @@ import {
     ftthRecharges,
     ftthOperatorLedger,
     serviceablePincodes,
+    businessPartners,
     adminUsers,
     users,
 } from "@shared/schema";
@@ -2490,33 +2491,12 @@ export function registerFtthRoutes(app: Express) {
     app.get("/api/ftth/operators", authenticateToken as any, async (req: Request, res: Response, next: NextFunction) => {
         try {
             const userId = (req as any).user.userId;
-            const [user] = await db.select({ pinCode: users.pinCode }).from(users)
-                .where(eq(users.id, userId)).limit(1);
-
-            const pincode = (typeof req.query.pincode === 'string' && /^\d{6}$/.test(req.query.pincode))
-                ? req.query.pincode
-                : user?.pinCode ?? null;
-
+            const pincode = await customerPincode(userId, req.query.pincode);
             if (!pincode) {
                 return res.json({ success: true, data: [], meta: { reason: 'NO_PINCODE' } });
             }
-
-            const rows = await db.select({
-                id: ftthOperators.id,
-                companyName: ftthOperators.companyName,
-                logoUrl: ftthOperators.logoUrl,
-                brandColor: ftthOperators.brandColor,
-                contactPhone: ftthOperators.contactPhone,
-            })
-                .from(ftthOperators)
-                .innerJoin(ftthOperatorPincodes, eq(ftthOperatorPincodes.operatorId, ftthOperators.id))
-                .where(and(
-                    eq(ftthOperators.status, 'active'),
-                    eq(ftthOperatorPincodes.pincode, pincode),
-                    eq(ftthOperatorPincodes.isActive, true),
-                ))
-                .orderBy(asc(ftthOperators.companyName));
-
+            // Covering this pincode, in an area UniteFix has switched on, run by an active partner.
+            const rows = await operatorsServing(pincode);
             res.json({ success: true, data: rows, meta: { pincode } });
         } catch (error) { next(error); }
     });
@@ -2536,10 +2516,11 @@ export function registerFtthRoutes(app: Express) {
                 return res.status(400).json({ success: false, message: 'Invalid operator id' });
             }
 
-            const [operator] = await db.select({ id: ftthOperators.id, status: ftthOperators.status })
-                .from(ftthOperators).where(eq(ftthOperators.id, operatorId)).limit(1);
-            if (!operator || operator.status !== 'active') {
-                return res.status(404).json({ success: false, message: 'Operator not available' });
+            // Only an operator serving the customer's area, or one they already have a connection with.
+            const allowed = await operatorForCustomer((req as any).user.userId, operatorId, req.query.pincode);
+            if (!allowed.operator) {
+                const [op] = await db.select({ companyName: ftthOperators.companyName }).from(ftthOperators).where(eq(ftthOperators.id, operatorId)).limit(1);
+                return notForCustomer(res, allowed.reason, op?.companyName);
             }
 
             const rows = await db.select().from(ftthPlans)
@@ -2709,8 +2690,8 @@ export function registerFtthRoutes(app: Express) {
                 const userId = (req as any).user?.userId ?? null;
                 const { operatorId, query } = req.body as z.infer<typeof customerLookupSchema>;
 
-                const operator = await activeOperator(operatorId);
-                if (!operator) return res.status(404).json({ success: false, message: 'Operator not available' });
+                const { operator, reason } = await operatorForCustomer(userId, operatorId);
+                if (!operator) return notForCustomer(res, reason);
 
                 const result = await FtthService.lookupCustomerConnection({
                     operatorId,
@@ -2753,8 +2734,9 @@ export function registerFtthRoutes(app: Express) {
                 const userId = (req as any).user.userId;
                 const body = req.body as z.infer<typeof leadSchema>;
 
-                const operator = await activeOperator(body.operatorId);
-                if (!operator) return res.status(404).json({ success: false, message: 'Operator not available' });
+                // Only an operator that serves the address's pincode can be asked for a new connection there.
+                const { operator, reason } = await operatorForCustomer(userId, body.operatorId, body.pincode);
+                if (!operator) return notForCustomer(res, reason);
 
                 // One open lead per operator, so a customer tapping twice does not
                 // create two rows the operator has to reconcile by phone.
@@ -2799,8 +2781,8 @@ export function registerFtthRoutes(app: Express) {
                 const userId = (req as any).user.userId;
                 const body = req.body as z.infer<typeof idRequestSchema>;
 
-                const operator = await activeOperator(body.operatorId);
-                if (!operator) return res.status(404).json({ success: false, message: 'Operator not available' });
+                const { operator, reason } = await operatorForCustomer(userId, body.operatorId);
+                if (!operator) return notForCustomer(res, reason);
 
                 const [existing] = await db.select({ id: ftthConnections.id, ispConnectionId: ftthConnections.ispConnectionId })
                     .from(ftthConnections)
@@ -3181,13 +3163,84 @@ async function findActivePlanClash(
     return row ?? null;
 }
 
+/**
+ * An operator customers may use: active, and not run by a partner UniteFix has
+ * paused or disabled (that partner's broadband is off too). Operators from before
+ * business partners have none, and count on their own status.
+ */
+const partnerActive = or(isNull(ftthOperators.businessPartnerId), notInArray(businessPartners.status, ['paused', 'disabled']));
+
 async function activeOperator(operatorId: number) {
     const [row] = await db
         .select({ id: ftthOperators.id, companyName: ftthOperators.companyName, status: ftthOperators.status })
         .from(ftthOperators)
-        .where(eq(ftthOperators.id, operatorId))
+        .leftJoin(businessPartners, eq(businessPartners.id, ftthOperators.businessPartnerId))
+        .where(and(eq(ftthOperators.id, operatorId), eq(ftthOperators.status, 'active'), partnerActive))
         .limit(1);
-    return row && row.status === 'active' ? row : null;
+    return row ?? null;
+}
+
+/** The customer's pincode: the one the app sent, else the one on their profile. */
+async function customerPincode(userId: number, given?: unknown): Promise<string | null> {
+    if (typeof given === 'string' && /^\d{6}$/.test(given)) return given;
+    const [user] = await db.select({ pinCode: users.pinCode }).from(users).where(eq(users.id, userId)).limit(1);
+    return user?.pinCode && /^\d{6}$/.test(user.pinCode) ? user.pinCode : null;
+}
+
+/**
+ * Operators serving a pincode: they cover it (and have it switched on), UniteFix
+ * has the area switched on, and the operator and its partner are active. What
+ * a customer there is offered — and nothing else.
+ */
+async function operatorsServing(pincode: string) {
+    return db.select({
+        id: ftthOperators.id,
+        companyName: ftthOperators.companyName,
+        logoUrl: ftthOperators.logoUrl,
+        brandColor: ftthOperators.brandColor,
+        contactPhone: ftthOperators.contactPhone,
+    })
+        .from(ftthOperators)
+        .innerJoin(ftthOperatorPincodes, eq(ftthOperatorPincodes.operatorId, ftthOperators.id))
+        .innerJoin(serviceablePincodes, eq(serviceablePincodes.pincode, ftthOperatorPincodes.pincode))
+        .leftJoin(businessPartners, eq(businessPartners.id, ftthOperators.businessPartnerId))
+        .where(and(
+            eq(ftthOperators.status, 'active'),
+            partnerActive,
+            eq(ftthOperatorPincodes.pincode, pincode),
+            eq(ftthOperatorPincodes.isActive, true),
+            eq(serviceablePincodes.isActive, true),
+        ))
+        .orderBy(asc(ftthOperators.companyName));
+}
+
+/**
+ * An operator this customer may use: one serving their pincode, or one they
+ * already have a connection with (a member keeps recharging the line they
+ * have, wherever their profile pincode says they are now). Null otherwise,
+ * with why, so the app can say it.
+ */
+async function operatorForCustomer(userId: number, operatorId: number, pincodeGiven?: unknown):
+    Promise<{ operator: { id: number; companyName: string } | null; reason?: 'NOT_AVAILABLE' | 'NO_PINCODE' | 'NOT_IN_AREA' }> {
+    const operator = await activeOperator(operatorId);
+    if (!operator) return { operator: null, reason: 'NOT_AVAILABLE' };
+    const [mine] = await db.select({ id: ftthConnections.id }).from(ftthConnections)
+        .where(and(eq(ftthConnections.userId, userId), eq(ftthConnections.operatorId, operatorId))).limit(1);
+    if (mine) return { operator };
+    const pincode = await customerPincode(userId, pincodeGiven);
+    if (!pincode) return { operator: null, reason: 'NO_PINCODE' };
+    const serving = await operatorsServing(pincode);
+    return serving.some(o => o.id === operatorId) ? { operator } : { operator: null, reason: 'NOT_IN_AREA' };
+}
+
+/** The 404 a customer route sends when the operator is not theirs to use. */
+function notForCustomer(res: Response, reason: string | undefined, companyName?: string) {
+    const message = reason === 'NO_PINCODE'
+        ? 'Add your pincode in your profile to see the broadband operators in your area.'
+        : reason === 'NOT_IN_AREA'
+            ? `${companyName ?? 'This operator'} does not serve your pincode.`
+            : 'Operator not available';
+    return res.status(404).json({ success: false, code: reason ?? 'NOT_AVAILABLE', message });
 }
 
 /** Ten-digit Indian mobile, or null. Same rule as the bulk importer. */

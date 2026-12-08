@@ -244,7 +244,7 @@ export function ProviderChooser({ options, loading, hasAddress, value, onChange,
                         <View style={styles.codeRow}>
                             <TextInput
                                 style={styles.codeInput} value={codeText} onChangeText={t => setCodeText(t.replace(/[^A-Za-z0-9-]/g, '').toUpperCase())}
-                                placeholder="e.g. POORVI12" placeholderTextColor={colors.textDisabled} autoCapitalize="characters" autoCorrect={false}
+                                placeholder="Enter partner code" placeholderTextColor={colors.textDisabled} autoCapitalize="characters" autoCorrect={false}
                                 maxLength={24} returnKeyType="done" onSubmitEditing={applyCode} autoFocus accessibilityLabel="Partner code"
                             />
                             <Pressable style={[styles.codeApply, codeText.trim().length < 3 && styles.codeApplyOff]} onPress={applyCode} disabled={codeText.trim().length < 3} accessibilityRole="button">

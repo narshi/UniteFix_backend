@@ -407,7 +407,7 @@ export default function OperatorCustomers() {
           </DialogHeader>
           {editing && (
             <div className="grid gap-3 sm:grid-cols-2">
-              <div><Label>Customer ID (your system) *</Label><Input value={editing.form.ispConnectionId} onChange={e => setEditing({ ...editing, form: { ...editing.form, ispConnectionId: e.target.value } })} placeholder="e.g. POORVI-9912" /></div>
+              <div><Label>Customer ID (your system) *</Label><Input value={editing.form.ispConnectionId} onChange={e => setEditing({ ...editing, form: { ...editing.form, ispConnectionId: e.target.value } })} placeholder="The customer ID in your system" /></div>
               <div><Label>Name *</Label><Input value={editing.form.customerName} onChange={e => setEditing({ ...editing, form: { ...editing.form, customerName: e.target.value } })} /></div>
               <div><Label>Mobile</Label>
                 {editing.id !== null && editing.initialPhone ? (
@@ -479,7 +479,7 @@ export default function OperatorCustomers() {
           </DialogHeader>
           <div>
             <Label htmlFor="isp-id">Your customer ID</Label>
-            <Input id="isp-id" value={ispId} onChange={(e) => setIspId(e.target.value)} placeholder="POORVI-9912" />
+            <Input id="isp-id" value={ispId} onChange={(e) => setIspId(e.target.value)} placeholder="The customer ID in your system" />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAssigning(null)}>Cancel</Button>

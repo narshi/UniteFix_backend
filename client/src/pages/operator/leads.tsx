@@ -177,7 +177,7 @@ export default function OperatorLeads() {
             <Input
               id="convert-isp-id" value={ispId}
               onChange={(e) => setIspId(e.target.value)}
-              placeholder="POORVI-9913 — leave blank if not created yet"
+              placeholder="The customer ID in your system — leave blank if not created yet"
             />
             <p className="text-xs text-[hsl(215,20%,55%)] mt-1.5">
               Without an ID the customer waits in "awaiting ID" and can't recharge yet.
