@@ -121,6 +121,26 @@ async function main() {
         const monthly = await pay(m1.body.data.id);
         const expect = FtthService.addMonths(monthly.row.periodStart!, 1);
         check('a months plan is unchanged: one month on from the moment it starts', monthly.row.durationDays === null && iso(monthly.row.periodEnd) === iso(expect) && new Date(monthly.row.periodStart!).getTime() >= before - 5000, `${iso(monthly.row.periodStart)} → ${iso(monthly.row.periodEnd)}`);
+
+        // ── "Change to days" in the partner panel: the same plan, sold in days from now on ──
+        const clash = await api.patch(`/api/ftth/admin/plans/${m1.body.data.id}`, { durationDays: 30, priceRupees: 520, name: '50 Mbps · 30 days' }, T);
+        check('changing 1 month to 30 days is refused when a 30-day plan at that speed exists', clash.status === 409 && /30 days/.test(clash.body.message ?? ''), JSON.stringify(clash.body));
+        const q3 = await api.post('/api/ftth/admin/plans', { name: '200 Mbps · 3 months', speedMbps: 200, durationMonths: 3, priceRupees: 1499 }, T);
+        await db.update(ftthConnections).set({ validTill: null }).where(eq(ftthConnections.id, connectionId));   // renewal open
+        const inFlight = await api.post('/api/ftth/recharges/initiate', { connectionId, planId: q3.body.data.id }, C);
+        const inFlightId = inFlight.body?.data?.rechargeId ?? inFlight.body?.rechargeId;
+        if (!inFlightId) throw new Error(`initiate failed: ${inFlight.status} ${JSON.stringify(inFlight.body)}`);
+        const conv = await api.patch(`/api/ftth/admin/plans/${q3.body.data.id}`, { durationDays: 90, priceRupees: 1399, name: '200 Mbps · 90 days' }, T);
+        check('a 3-month plan changed to 90 days keeps its id, with the new days, price and name', conv.status === 200 && conv.body.data.id === q3.body.data.id && conv.body.data.durationDays === 90 && conv.body.data.price === 1399 && conv.body.data.name === '200 Mbps · 90 days', JSON.stringify(conv.body));
+        const appNow = JSON.stringify((await api.get(`/api/ftth/operators/${operatorId}/plans`, C)).body);
+        check('…and the app offers it as 90 days', /"durationDays":90/.test(appNow) && /200 Mbps · 90 days/.test(appNow));
+        await db.update(ftthConnections).set({ validTill: null }).where(eq(ftthConnections.id, connectionId));
+        const paidLater = await FtthService.applyCapture({ rechargeId: inFlightId, razorpayPaymentId: `pay_qa_${stamp}_${inFlightId}` });
+        const [paidRow] = await db.select().from(ftthRecharges).where(eq(ftthRecharges.id, inFlightId));
+        check('a payment started before the change still gets the 3 months it was bought for', paidLater.applied && paidRow.durationDays === null && paidRow.durationMonths === 3 && iso(paidRow.periodEnd) === iso(FtthService.addMonths(paidRow.periodStart!, 3)), JSON.stringify({ d: paidRow.durationDays, m: paidRow.durationMonths, end: istWall(paidRow.periodEnd!) }));
+        await db.update(ftthConnections).set({ validTill: null }).where(eq(ftthConnections.id, connectionId));
+        const after = await pay(q3.body.data.id);
+        check(`the next recharge is 90 days: ends ${addDays(today, 89)} at 11:59:59 PM`, after.row.durationDays === 90 && istWall(after.row.periodEnd!) === `${addDays(today, 89)} 23:59:59`, istWall(after.row.periodEnd!));
     } finally {
         await close();
     }

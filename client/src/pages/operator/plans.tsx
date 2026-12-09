@@ -148,6 +148,41 @@ export default function OperatorPlans() {
     onSuccess: (r: any) => { refresh(); toast({ title: "Plan deleted", description: r?.message }); },
     onError: (e: Error) => toast({ title: "Could not delete", description: e.message, variant: "destructive" }),
   });
+  // "Change to days": the same plan (its id, add-ons and history) sold in days
+  // from now on. Recharges already paid or in progress keep the duration they
+  // were bought with; only new recharges get the days plan.
+  const [converting, setConverting] = useState<PlanRow | null>(null);
+  const [convertDays, setConvertDays] = useState("");
+  const [convertPrice, setConvertPrice] = useState("");
+  const renamedFor = (p: PlanRow, days: number) => {
+    const label = durationLabel(daysDur(days));
+    return /\d+\s*(months?|days?|mo)\b/i.test(p.name) ? p.name.replace(/\d+\s*(months?|days?|mo)\b/i, label) : p.name;
+  };
+  const openConvert = (p: PlanRow) => {
+    setConverting(p);
+    setConvertDays(String(Math.min(p.durationMonths * 30, MAX_PLAN_DAYS)));
+    setConvertPrice(String(p.price));
+  };
+  const convertDaysN = Number(convertDays);
+  const convertValid = Number.isInteger(convertDaysN) && convertDaysN >= 1 && convertDaysN <= MAX_PLAN_DAYS
+    && convertPrice.trim() !== "" && Number(convertPrice) > 0;
+  const convertMutation = useMutation({
+    mutationFn: async () => {
+      if (!converting) return;
+      return apiRequest("PATCH", `/api/ftth/admin/plans/${converting.id}`, {
+        durationDays: convertDaysN,
+        priceRupees: Number(convertPrice),
+        name: renamedFor(converting, convertDaysN),
+      });
+    },
+    onSuccess: () => {
+      refresh();
+      toast({ title: "Changed to days", description: `${converting?.speedMbps} Mbps is now sold for ${convertDaysN} days.` });
+      setConverting(null);
+    },
+    onError: (e: Error) => toast({ title: "Could not change", description: e.message, variant: "destructive" }),
+  });
+
   const confirmDelete = (p: PlanRow) => {
     if (window.confirm(`Delete "${p.name}" (${p.speedMbps} Mbps · ${durationLabel(p, true)})?\n\nIt disappears from the app immediately. Past recharges keep their record. This cannot be undone.`)) {
       deleteMutation.mutate(p.id);
@@ -335,6 +370,12 @@ export default function OperatorPlans() {
                     >
                       Edit
                     </Button>
+                    {!p.durationDays && (
+                      <Button size="sm" variant="outline" onClick={() => openConvert(p)}
+                        title="Sell this plan in days instead of months">
+                        Change to days
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="outline"
@@ -486,6 +527,44 @@ export default function OperatorPlans() {
               }}
             >
               Add row
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Change a months plan to days */}
+      <Dialog open={converting !== null} onOpenChange={(o) => !o && setConverting(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Change to days</DialogTitle>
+            <DialogDescription>
+              {converting ? `${converting.name} (${converting.speedMbps} Mbps · ${durationLabel(converting)})` : ""} will be sold
+              in days. Day 1 is the day the customer recharges; the plan ends at 11:59 PM on the last day.
+              Customers who already recharged keep the end date they have.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor="convert-days">Days</Label>
+              <Input id="convert-days" inputMode="numeric" value={convertDays}
+                onChange={(e) => setConvertDays(e.target.value.replace(/\D/g, ""))} placeholder="30" />
+            </div>
+            <div>
+              <Label htmlFor="convert-price">Price (₹)</Label>
+              <Input id="convert-price" inputMode="decimal" value={convertPrice}
+                onChange={(e) => setConvertPrice(e.target.value)} placeholder="499" />
+            </div>
+          </div>
+          {converting && convertValid && (
+            <p className="text-xs text-[hsl(215,20%,60%)]">
+              Shown as “{renamedFor(converting, convertDaysN)}” · {converting.speedMbps} Mbps · {durationLabel(daysDur(convertDaysN))}
+              {converting.discount > 0 ? ` · your ₹${converting.discount} discount stays` : ""}
+            </p>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConverting(null)}>Cancel</Button>
+            <Button disabled={!convertValid || convertMutation.isPending} onClick={() => convertMutation.mutate()}>
+              {convertMutation.isPending ? "Changing…" : "Change to days"}
             </Button>
           </DialogFooter>
         </DialogContent>
