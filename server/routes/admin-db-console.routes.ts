@@ -32,6 +32,7 @@ import { authenticateAdmin, requireSuperAdmin } from "../middleware/auth.middlew
 import { recordAudit } from "../lib/audit";
 import { storage } from "../storage";
 import logger from "../lib/logger";
+import { requireRecentMfa } from "../services/mfa.service";
 
 // Catastrophic, non-CRUD statements with no undo — refused outright.
 const HARD_BLOCK = /\b(drop\s+database|drop\s+schema|create\s+database)\b/i;
@@ -97,7 +98,7 @@ export function registerAdminDbConsoleRoutes(app: Express) {
      * GET /api/admin/db/schema
      * Every public table with its columns and primary keys.
      */
-    app.get("/api/admin/db/schema", authenticateAdmin, requireSuperAdmin, consoleSwitch, async (_req: Request, res: Response) => {
+    app.get("/api/admin/db/schema", authenticateAdmin, requireSuperAdmin, consoleSwitch, requireRecentMfa, async (_req: Request, res: Response) => {
         try {
             const colsResult = await db.execute(sql`
                 SELECT table_name, column_name, data_type, is_nullable, column_default, ordinal_position
@@ -163,7 +164,7 @@ export function registerAdminDbConsoleRoutes(app: Express) {
      * Runs the SQL and returns rows/rowCount. A write needs confirm:true and the
      * signed-in admin's own password.
      */
-    app.post("/api/admin/db/query", authenticateAdmin, requireSuperAdmin, consoleSwitch, async (req: Request, res: Response) => {
+    app.post("/api/admin/db/query", authenticateAdmin, requireSuperAdmin, consoleSwitch, requireRecentMfa, async (req: Request, res: Response) => {
         const sqlText: string = req.body?.sql;
         const confirm: boolean = req.body?.confirm === true;
 

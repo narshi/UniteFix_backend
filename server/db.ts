@@ -196,6 +196,18 @@ export async function runStartupMigrations(): Promise<void> {
       CREATE INDEX IF NOT EXISTS refresh_tokens_session_idx ON refresh_tokens (session_id);
     `);
 
+    // 6g. Two-step login (TOTP) for website logins. All nullable: nobody has
+    // it until they set it up, and nobody is made to until MFA_REQUIRED says so.
+    await client.query(`
+      ALTER TABLE admin_users
+      ADD COLUMN IF NOT EXISTS mfa_secret TEXT,
+      ADD COLUMN IF NOT EXISTS mfa_enabled_at TIMESTAMP,
+      ADD COLUMN IF NOT EXISTS mfa_last_step INTEGER,
+      ADD COLUMN IF NOT EXISTS mfa_backup_codes JSONB,
+      ADD COLUMN IF NOT EXISTS mfa_pending_secret TEXT;
+      ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS mfa_at TIMESTAMP;
+    `);
+
     // 7. employees.negative_balance_flag
     //
     // NOT this feature's column — it was added to shared/schema.ts without a

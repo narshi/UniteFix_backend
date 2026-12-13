@@ -1,4 +1,5 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
+import { askForStepUp } from "./two-step";
 
 /**
  * Endpoints that need the dashboard's bearer token.
@@ -62,6 +63,10 @@ export function notifySignOut(): void {
     } catch { /* never block signing out */ }
 }
 
+function needsStepUp(status: number, text: string): boolean {
+    return status === 403 && text.includes('"MFA_STEP_UP"');
+}
+
 function endAdminSession(): void {
     localStorage.removeItem("adminToken");
     localStorage.removeItem("adminUser");
@@ -97,7 +102,8 @@ export function apiErrorMessage(err: unknown, fallback = "Request failed"): stri
 export async function apiRequest(
   method: string,
   url: string,
-  body?: unknown
+  body?: unknown,
+  retried = false
 ): Promise<any> {
   // Add admin token to requests if available
   const adminToken = localStorage.getItem("adminToken");
@@ -123,6 +129,11 @@ export async function apiRequest(
     if (isAdminSessionOver(res.status, url, text)) {
       endAdminSession();
       return;
+    }
+
+    // A sensitive action wants a fresh two-step code: ask, then try once more.
+    if (!retried && needsStepUp(res.status, text) && await askForStepUp()) {
+      return apiRequest(method, url, body, true);
     }
 
     throw new Error(`${res.status}: ${text}`);
@@ -165,6 +176,11 @@ export const getQueryFn: <T>(options: {
 
         if (res.status === 401 && unauthorizedBehavior === "returnNull") {
           return null;
+        }
+
+        if (needsStepUp(res.status, text) && await askForStepUp()) {
+          const again = await fetch(url, { credentials: "include", headers });
+          if (again.ok) return await again.json();
         }
 
         throw new Error(`${res.status}: ${text}`);

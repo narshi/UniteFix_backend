@@ -58,6 +58,7 @@ interface AccountRow {
   lastLogin: string | null; createdAt: string;
   /** Set while the login is paused after repeated wrong passwords. */
   lockedUntil?: string | null; failedLoginCount?: number;
+  mfaEnabledAt?: string | null;
   operatorId: number | null; operatorCompany: string | null; operatorStatus: string | null;
 }
 
@@ -187,6 +188,12 @@ export default function AdminsPage() {
       apiRequest("PATCH", `/api/admin/admins/${vars.id}/status`, { isActive: vars.isActive }),
     onSuccess: (r: any) => { refresh(); toast({ title: "Updated", description: r?.message }); },
     onError: (e: Error) => toast({ title: "Could not update", description: e.message, variant: "destructive" }),
+  });
+
+  const resetTwoStep = useMutation({
+    mutationFn: async (id: number) => apiRequest("POST", `/api/admin/admins/${id}/mfa/reset`, {}),
+    onSuccess: (r: any) => { refresh(); toast({ title: "Two-step login reset", description: r?.message }); },
+    onError: (e: Error) => toast({ title: "Could not reset", description: apiErrorMessage(e), variant: "destructive" }),
   });
 
   const unlockLogin = useMutation({
@@ -359,6 +366,23 @@ export default function AdminsPage() {
                             <Badge className="bg-[hsla(347,77%,50%,0.15)] text-[hsl(347,77%,65%)] border-[hsla(347,77%,50%,0.3)]">
                               disabled
                             </Badge>
+                          )}
+                          {!archived && row.mfaEnabledAt && (
+                            <>
+                              <Badge title="Signs in with a password and a code from their phone"
+                                className="bg-[hsla(160,84%,39%,0.15)] text-[hsl(160,84%,65%)] border-[hsla(160,84%,39%,0.3)]">
+                                two-step on
+                              </Badge>
+                              {isSuperAdmin && !isMe && (
+                                <Button size="sm" variant="ghost" className="h-6 px-2 text-xs text-[hsl(215,20%,65%)]"
+                                  disabled={resetTwoStep.isPending}
+                                  onClick={() => {
+                                    if (confirm(`Reset two-step login for ${row.username}? Use this when they've lost their phone. They'll be signed out everywhere and can set it up again.`)) resetTwoStep.mutate(row.id);
+                                  }}>
+                                  Reset two-step
+                                </Button>
+                              )}
+                            </>
                           )}
                           {!archived && row.lockedUntil && new Date(row.lockedUntil).getTime() > Date.now() && (
                             <>

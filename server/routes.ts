@@ -32,6 +32,7 @@ import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import { TokenService } from "./services/token.service";
 import { SessionService, sessionGuard } from "./services/session.service";
+import { registerAdminMfaRoutes } from "./routes/admin-mfa.routes";
 import { configService } from "./services/config.service";
 import logger from "./lib/logger";
 import { recordAudit } from "./lib/audit";
@@ -450,29 +451,32 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       await LoginGuard.succeeded(admin.id);
-      await storage.updateAdminUser(admin.id, { lastLogin: new Date() });
       // A well-known password (the old seed default and its cousins) gets a
       // prompt to change it straight after sign-in.
       const passwordIsWeak = WEAK_ADMIN_PASSWORDS.includes(password.toLowerCase());
 
-      // kind: 'admin' marks a token minted HERE, from an admin_users row.
+      // Two-step login: the password alone doesn't sign in when it's on (or
+      // required). The browser gets a 10-minute half sign-in token for the
+      // code step; it is signed with another key, so nothing else accepts it.
+      const { MfaService, isRequiredFor } = await import("./services/mfa.service");
+      if ((admin as any).mfaEnabledAt) {
+        return res.json({
+          success: true, mfaRequired: true, mfaToken: MfaService.halfToken(admin.id, 'verify', passwordIsWeak),
+          message: "Enter the 6-digit code from your authenticator app.",
+        });
+      }
+      if (await isRequiredFor(admin.id)) {
+        return res.json({
+          success: true, mfaSetupRequired: true, mfaToken: MfaService.halfToken(admin.id, 'setup', passwordIsWeak),
+          message: "Two-step login is now required for your account. Set it up to continue — it takes 2 minutes.",
+        });
+      }
+
+      // kind: 'admin' marks a token minted from an admin_users row.
       // authenticateAdmin requires it: app tokens are signed with the same
       // secret and carry a users.id, which can equal an admin's id.
-      // sid: the sign-in session (where, what, last active), so it can be ended remotely.
-      const sid = await SessionService.start({ adminUserId: admin.id, role: admin.role }, 'web', req);
-      const token = jwt.sign(
-        { userId: admin.id, role: admin.role, kind: 'admin', ...(sid ? { sid } : {}) },
-        JWT_SECRET,
-        { expiresIn: '8h' }
-      );
-
-      res.json({
-        success: true,
-        message: "Admin login successful",
-        admin: { ...admin, password: undefined },
-        token,
-        passwordIsWeak,
-      });
+      const { finishWebSignIn } = await import("./routes/admin-mfa.routes");
+      res.json(await finishWebSignIn(req, admin, { mfa: false, weak: passwordIsWeak }));
     } catch (error) {
       next(error);
     }
@@ -3479,6 +3483,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerAccountDeletionRoutes(app); // Customers and experts ask to delete their account; staff approve or deny
   registerNewsRoutes(app); // Newspapers: media partners publish editions; readers follow, read and share them
   registerAdminSecurityRoutes(app); // Staff security tools: rate-limit report, login locks, sessions
+  registerAdminMfaRoutes(app); // Two-step login (TOTP) for website logins
   registerWarrantyRoutes(app); // Spare-part provenance + warranty claims
   registerBusinessPartnerRoutes(app); // Business partners (ISPs, shops, installers) — party model + /api/b2b
   registerPartnerHubRoutes(app); // Partner Hub: apply, onboarding, team, documents (/api/hub, /api/admin/hub)

@@ -21,6 +21,7 @@ import { PartnerPayouts, PAYOUT_SCHEDULES } from '../services/partner-payouts.se
 import { CHECK_CODES, type CheckCode } from '@shared/hub';
 import { SYSTEM_ROLES } from '@shared/capabilities';
 import { recordAudit } from '../lib/audit';
+import { requireRecentMfa } from '../services/mfa.service';
 
 function parse<S extends z.ZodTypeAny>(schema: S, body: unknown): z.infer<S> {
     const r = schema.safeParse(body);
@@ -85,7 +86,7 @@ export function registerPartnerPlatformRoutes(app: Express) {
         } catch (e) { hubError(e, res, next); }
     });
     /** "Please pay me now" on the phone, or approving a request or a draft: draft (or reuse the draft) and pay. */
-    app.post('/api/admin/hub/partners/:id/payouts/pay-now', authenticateAdmin, requireSuperAdmin, async (req, res, next) => {
+    app.post('/api/admin/hub/partners/:id/payouts/pay-now', authenticateAdmin, requireSuperAdmin, requireRecentMfa, async (req, res, next) => {
         try {
             const b = parse(z.object({ method: z.enum(['cashfree', 'manual']), reference: z.string().trim().max(60).optional() }), req.body);
             const how = b.method === 'manual' ? { method: 'manual' as const, reference: b.reference ?? '' } : { method: 'cashfree' as const };

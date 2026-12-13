@@ -67,6 +67,7 @@ import NewsAdminPage from "@/pages/admin/news";
 import { WeakPasswordBanner } from "@/components/admin/WeakPasswordBanner";
 import { useAdminMe } from "@/lib/admin-auth";
 import { getDashboardRole } from "@/lib/operator-auth";
+import { TwoStepPrompt } from "@/components/security/TwoStepPrompt";
 
 /**
  * Route-level gate on a capability. The sidebar hides links the role can't use,
@@ -379,6 +380,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Toaster />
+        <TwoStepPrompt />
         <Router />
       </TooltipProvider>
     </QueryClientProvider>

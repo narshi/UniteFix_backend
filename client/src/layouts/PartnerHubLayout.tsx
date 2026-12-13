@@ -19,6 +19,8 @@ import { HUB_ROLE_LABEL, PLAN_LABEL } from "@shared/hub";
 import NotFound from "@/pages/not-found";
 import { AlertBell } from "@/components/hub/AlertBell";
 import SetOwnPassword from "@/components/hub/SetOwnPassword";
+import { TwoStepSettings } from "@/components/security/TwoStepSettings";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const Icon = ({ name, className = "" }: { name: string; className?: string }) => (
   <span className={`material-icons ${className}`} style={{ fontFamily: "Material Icons" }} aria-hidden="true">{name}</span>
@@ -34,6 +36,7 @@ function visible(me: HubMe, e: HubEntry) {
 
 function Sidebar({ me, open, onClose }: { me: HubMe; open: boolean; onClose: () => void }) {
   const [location] = useLocation();
+  const [twoStepOpen, setTwoStepOpen] = useState(false);
   useEffect(() => { onClose(); /* close the drawer on navigation */ }, [location]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const groups = useMemo(() => {
@@ -97,6 +100,15 @@ function Sidebar({ me, open, onClose }: { me: HubMe; open: boolean; onClose: () 
         </nav>
         <div className="p-4 border-t border-[rgba(255,255,255,0.06)] space-y-2">
           <p className="text-[11px] text-[hsl(215,20%,55%)]">Plan: <span className="text-[hsl(210,20%,85%)]">{PLAN_LABEL[me.plan]}</span></p>
+          <button onClick={() => setTwoStepOpen(true)} className="w-full flex items-center gap-2 text-sm text-[hsl(215,20%,65%)] hover:text-white">
+            <Icon name="verified_user" className="text-[18px]" /> Two-step login
+          </button>
+          <Dialog open={twoStepOpen} onOpenChange={setTwoStepOpen}>
+            <DialogContent className="max-w-md">
+              <DialogHeader><DialogTitle>Two-step login</DialogTitle></DialogHeader>
+              {twoStepOpen && <TwoStepSettings />}
+            </DialogContent>
+          </Dialog>
           <button onClick={signOut} className="w-full flex items-center gap-2 text-sm text-[hsl(215,20%,65%)] hover:text-white">
             <Icon name="logout" className="text-[18px]" /> Sign out
           </button>

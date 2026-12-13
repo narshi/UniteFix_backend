@@ -195,6 +195,8 @@ export function sessionGuard(req: Request, res: Response, next: NextFunction) {
     const h = req.headers.authorization;
     const secret = process.env.JWT_SECRET;
     if (!h?.startsWith('Bearer ') || !secret) return next();
+    // Signing in (app or website) must work whatever old token the client still sends.
+    if (/^\/(auth\/|admin\/auth\/(login|mfa\/verify)$)/.test(req.path)) return next();
     let sid: number | undefined;
     let web = false;
     try {

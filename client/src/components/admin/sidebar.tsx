@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { useAdminMe } from "@/lib/admin-auth";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
 import { notifySignOut } from "@/lib/queryClient";
+import { TwoStepSettings } from "@/components/security/TwoStepSettings";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 /**
  * Every entry declares the capability it needs, and the menu is filtered by what
@@ -122,6 +124,7 @@ export default function Sidebar({ open = false, onClose }: SidebarProps) {
   const { isSuperAdmin, admin, can } = useAdminMe();
   const [query, setQuery] = useState("");
   const [pwOpen, setPwOpen] = useState(false);
+  const [twoStepOpen, setTwoStepOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<string[]>(readOpen);
 
   // Only the pages this role can open; a group with none of them disappears.
@@ -311,6 +314,20 @@ export default function Sidebar({ open = false, onClose }: SidebarProps) {
             Change password
           </Button>
           <ChangePasswordDialog open={pwOpen} onOpenChange={setPwOpen} />
+          <Button
+            onClick={() => setTwoStepOpen(true)}
+            variant="ghost"
+            className="mb-2 w-full text-[hsl(210,20%,80%)] hover:bg-[rgba(255,255,255,0.06)] hover:text-white"
+          >
+            <span className="material-icons text-[18px] mr-2" style={{ fontFamily: 'Material Icons' }}>verified_user</span>
+            Two-step login
+          </Button>
+          <Dialog open={twoStepOpen} onOpenChange={setTwoStepOpen}>
+            <DialogContent className="max-w-md">
+              <DialogHeader><DialogTitle>Two-step login</DialogTitle></DialogHeader>
+              {twoStepOpen && <TwoStepSettings />}
+            </DialogContent>
+          </Dialog>
           <Button
             onClick={handleLogout}
             variant="outline"

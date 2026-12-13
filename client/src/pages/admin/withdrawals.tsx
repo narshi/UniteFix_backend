@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
+import { fetchWithStepUp } from "@/lib/two-step";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -200,7 +201,7 @@ export default function WithdrawalsPage() {
       if (reference) formData.append('reference', reference);
 
       const adminToken = localStorage.getItem("adminToken");
-      const res = await fetch(`/api/admin/withdrawals/${id}/approve-manual`, {
+      const res = await fetchWithStepUp(`/api/admin/withdrawals/${id}/approve-manual`, {
         method: 'POST',
         credentials: 'include',
         headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : undefined,

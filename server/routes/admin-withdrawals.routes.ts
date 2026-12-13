@@ -1,3 +1,4 @@
+import { requireRecentMfa } from "../services/mfa.service";
 import type { Express, Request, Response, NextFunction } from "express";
 import multer from "multer";
 import { db } from "../db";
@@ -183,7 +184,7 @@ export function registerAdminWithdrawalRoutes(app: Express) {
      * POST /api/admin/withdrawals/:id/approve
      * Approves a withdrawal and triggers a Cashfree payout
      */
-    app.post("/api/admin/withdrawals/:id/approve", authenticateAdmin, async (req: Request, res: Response, next: NextFunction) => {
+    app.post("/api/admin/withdrawals/:id/approve", authenticateAdmin, requireRecentMfa, async (req: Request, res: Response, next: NextFunction) => {
         try {
             const requestId = parseInt(req.params.id);
             if (isNaN(requestId)) return res.status(400).json({ error: "Invalid ID" });
@@ -383,7 +384,7 @@ export function registerAdminWithdrawalRoutes(app: Express) {
      * paid through Cashfree, paid manually or rejected as usual. One
      * transaction, rows locked, so a double click cannot debit twice.
      */
-    app.post("/api/admin/withdrawals/:id/retry", authenticateAdmin, async (req: Request, res: Response, next: NextFunction) => {
+    app.post("/api/admin/withdrawals/:id/retry", authenticateAdmin, requireRecentMfa, async (req: Request, res: Response, next: NextFunction) => {
         try {
             const requestId = parseInt(req.params.id);
             if (isNaN(requestId)) return res.status(400).json({ error: "Invalid ID" });
@@ -455,7 +456,7 @@ export function registerAdminWithdrawalRoutes(app: Express) {
      *              request is refused, so one transfer cannot settle two.
      * Without `mode` (older clients) it behaves as before: proof only.
      */
-    app.post("/api/admin/withdrawals/:id/approve-manual", authenticateAdmin, proofUpload.single('proof'), async (req: Request, res: Response, next: NextFunction) => {
+    app.post("/api/admin/withdrawals/:id/approve-manual", authenticateAdmin, requireRecentMfa, proofUpload.single('proof'), async (req: Request, res: Response, next: NextFunction) => {
         try {
             const requestId = parseInt(req.params.id);
             if (isNaN(requestId)) return res.status(400).json({ error: "Invalid ID" });

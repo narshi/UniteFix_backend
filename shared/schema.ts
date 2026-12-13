@@ -1194,6 +1194,15 @@ export const adminUsers = pgTable("admin_users", {
   failedLoginCount: integer("failed_login_count").notNull().default(0),
   lockedUntil: timestamp("locked_until"),
   lastFailedLoginAt: timestamp("last_failed_login_at"),
+  /** Two-step login (TOTP). Secret sealed with secret-box; null = not set up. Never sent to a browser. */
+  mfaSecret: text("mfa_secret"),
+  mfaEnabledAt: timestamp("mfa_enabled_at"),
+  /** The 30-second step of the last code accepted: the same code can't be used twice. */
+  mfaLastStep: integer("mfa_last_step"),
+  /** SHA-256 of each unused backup code. */
+  mfaBackupCodes: jsonb("mfa_backup_codes").$type<string[]>(),
+  /** During setup, before the first code proves the app has it. */
+  mfaPendingSecret: text("mfa_pending_secret"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -1785,6 +1794,8 @@ export const authSessions = pgTable("auth_sessions", {
   endedAt: timestamp("ended_at"),
   endedReason: text("ended_reason"),            // 'signed_out' | 'ended_by_staff' | 'ended_by_user' | 'replaced'
   endedBy: integer("ended_by"),                 // admin_users.id when staff ended it
+  /** Last time this sign-in entered a two-step code (login or step-up before a sensitive action). */
+  mfaAt: timestamp("mfa_at"),
 }, (t) => ({
   userIdx: index("auth_sessions_user_idx").on(t.userId),
   adminIdx: index("auth_sessions_admin_idx").on(t.adminUserId),

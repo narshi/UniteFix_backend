@@ -25,6 +25,7 @@ import { uploadDocumentBuffer } from '../services/cloudinary.service';
 import { recordAudit } from '../lib/audit';
 import logger from '../lib/logger';
 import { hubSummary } from '../services/hub-summary';
+import { requireRecentMfa } from '../services/mfa.service';
 
 const applySchema = z.object({
     businessName: z.string().trim().min(2).max(120),
@@ -434,7 +435,7 @@ export function registerPartnerHubRoutes(app: Express) {
         } catch (e) { hubError(e, res, next); }
     });
 
-    app.post('/api/admin/hub/partners/:id/bank-change-requests/:reqId/:decision', authenticateAdmin, requireSuperAdmin, async (req, res, next) => {
+    app.post('/api/admin/hub/partners/:id/bank-change-requests/:reqId/:decision', authenticateAdmin, requireSuperAdmin, requireRecentMfa, async (req, res, next) => {
         try {
             const admin = (req as any).admin as { userId: number };
             const decision = req.params.decision;

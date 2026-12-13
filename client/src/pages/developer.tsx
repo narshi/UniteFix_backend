@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { Database, Table2, Play, KeyRound, Search, AlertTriangle, Loader2 } from "lucide-react";
+import { fetchWithStepUp } from "@/lib/two-step";
 
 interface Column {
   name: string;
@@ -76,7 +77,7 @@ export default function DeveloperPage() {
       // Direct fetch (not apiRequest) so the 428 "needs confirmation" body is
       // readable — apiRequest turns any non-2xx into a plain thrown Error.
       const adminToken = localStorage.getItem("adminToken");
-      const res = await fetch("/api/admin/db/query", {
+      const res = await fetchWithStepUp("/api/admin/db/query", {
         method: "POST",
         credentials: "include",
         headers: {
