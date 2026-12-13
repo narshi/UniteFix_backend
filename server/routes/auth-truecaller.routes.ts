@@ -21,12 +21,69 @@ import logger from '../lib/logger';
 import { getPendingOnboardingSteps } from '../lib/onboarding';
 import crypto from 'crypto';
 import { db } from '../db';
-import { otpVerifications, type User } from '@shared/schema';
-import { and, eq, gte, desc } from 'drizzle-orm';
+import { type User } from '@shared/schema';
+import { sql } from 'drizzle-orm';
 import { FtthService } from '../services/ftth.service';
 
 /** Minimum gap between OTP requests for the same phone. */
 const OTP_REQUEST_COOLDOWN_MS = 60 * 1000;
+
+/**
+ * Daily cap on email sign-in codes, per phone number (the account), over the
+ * last 24 hours: at most this many codes sent and this many wrong guesses.
+ * Past either, email sign-in for that number pauses until the oldest of them
+ * is a day old, and the account's owner is told by email (once a day).
+ *
+ * The cooldown and the 5-tries-per-code limit already slow one burst down;
+ * this stops a patient guesser working through codes all day.
+ */
+const EMAIL_CODES_PER_DAY = Number(process.env.EMAIL_CODES_PER_DAY ?? 10);
+const EMAIL_CODE_WRONG_PER_DAY = Number(process.env.EMAIL_CODE_WRONG_PER_DAY ?? 30);
+const EMAIL_CODES_PAUSED = {
+  success: false,
+  code: 'EMAIL_CODES_PAUSED',
+  message: 'Too many sign-in codes for this number today, so email sign-in is paused for up to 24 hours. Sign in with your phone number instead, or try again tomorrow.',
+};
+
+/**
+ * Codes sent and wrong guesses for this number in the last 24 hours. Compared
+ * in the database's own clock (LOCALTIMESTAMP), the same clock created_at was
+ * written with, so the window is right whatever time zone the server runs in.
+ */
+async function emailCodeDayUsage(phone: string): Promise<{ sent: number; wrong: number }> {
+  const r: any = await db.execute(sql`
+    SELECT count(*)::int AS sent, COALESCE(sum(attempts), 0)::int AS wrong
+      FROM otp_verifications
+     WHERE phone = ${phone} AND purpose = 'fallback_login'
+       AND created_at > LOCALTIMESTAMP - interval '24 hours'`);
+  const row = r.rows?.[0] ?? r[0] ?? {};
+  return { sent: Number(row.sent ?? 0), wrong: Number(row.wrong ?? 0) };
+}
+
+const overDailyCap = (u: { sent: number; wrong: number }, forRequest: boolean) =>
+  u.wrong >= EMAIL_CODE_WRONG_PER_DAY || (forRequest && u.sent >= EMAIL_CODES_PER_DAY);
+
+// One warning a day per number (per server), so the owner isn't flooded.
+const capAlertSent = new Map<string, number>();
+
+/** Tell the account's owner someone has been trying to sign in by email. */
+async function alertEmailCodeAbuse(user: { id: number; email: string | null } | undefined | null, phone: string) {
+  if (!user?.email) return;
+  const last = capAlertSent.get(phone) ?? 0;
+  if (Date.now() - last < 24 * 3_600_000) return;
+  capAlertSent.set(phone, Date.now());
+  if (capAlertSent.size > 10_000) capAlertSent.clear();
+  logger.warn('[FALLBACK_OTP] Daily email-code cap reached', { userId: user.id });
+  const html = `
+    <div style="font-family: sans-serif; padding: 20px; line-height: 1.5;">
+      <h2>Someone tried to sign in to your UniteFix account</h2>
+      <p>Many sign-in codes were requested, or wrong codes entered, for your account today. To keep it safe, signing in with an email code is paused for up to 24 hours.</p>
+      <p><b>If this was you</b>, sign in with your phone number instead, or wait until tomorrow.</p>
+      <p><b>If it wasn't you</b>, your account is still safe — they would need the code sent to this inbox. Never share a code with anyone, including people who say they are from UniteFix. If you're worried, reply to this email or contact UniteFix support.</p>
+    </div>`;
+  try { await NotificationService.sendEmail(user.email, 'Someone tried to sign in to your UniteFix account', html); }
+  catch (e: any) { logger.warn(`[FALLBACK_OTP] cap alert email failed: ${e?.message}`); }
+}
 
 /**
  * A phone number can be registered again after its previous account was deleted.
@@ -482,6 +539,13 @@ router.post('/fallback/request-otp', async (req: Request, res: Response, next: N
       }
     }
 
+    // Daily cap (codes sent, wrong guesses) for this number.
+    const usage = await emailCodeDayUsage(normalizedPhone);
+    if (overDailyCap(usage, true)) {
+      await alertEmailCodeAbuse(user, normalizedPhone);
+      return res.status(429).json(EMAIL_CODES_PAUSED);
+    }
+
     // Cooldown between OTP requests.
     //
     // verifyOtp caps attempts at 5 PER OTP RECORD and always matches the newest
@@ -489,20 +553,21 @@ router.post('/fallback/request-otp', async (req: Request, res: Response, next: N
     // five more. It also let anyone spam a registered user's inbox and burn SMTP
     // quota. A minimum gap makes both impractical without hurting a real user
     // who simply did not receive the first mail.
-    const [recentOtp] = await db.select({ createdAt: otpVerifications.createdAt })
-        .from(otpVerifications)
-        .where(and(
-            eq(otpVerifications.phone, normalizedPhone),
-            eq(otpVerifications.purpose, 'fallback_login'),
-            gte(otpVerifications.createdAt, new Date(Date.now() - OTP_REQUEST_COOLDOWN_MS)),
-        ))
-        .orderBy(desc(otpVerifications.createdAt))
-        .limit(1);
+    //
+    // Measured in the database's own clock: created_at is written by its
+    // default (now() in the database's time zone), so comparing it with the
+    // server's clock was off by the zone difference — on an India-time
+    // database every code looked "under a minute old" for 5½ hours.
+    const recentRes: any = await db.execute(sql`
+        SELECT EXTRACT(EPOCH FROM (LOCALTIMESTAMP - created_at)) * 1000 AS age_ms
+          FROM otp_verifications
+         WHERE phone = ${normalizedPhone} AND purpose = 'fallback_login'
+           AND created_at > LOCALTIMESTAMP - make_interval(secs => ${OTP_REQUEST_COOLDOWN_MS / 1000})
+         ORDER BY created_at DESC LIMIT 1`);
+    const recentOtp = recentRes.rows?.[0] ?? recentRes[0];
 
-    if (recentOtp?.createdAt) {
-        const waitSeconds = Math.ceil(
-            (OTP_REQUEST_COOLDOWN_MS - (Date.now() - new Date(recentOtp.createdAt).getTime())) / 1000,
-        );
+    if (recentOtp) {
+        const waitSeconds = Math.max(1, Math.ceil((OTP_REQUEST_COOLDOWN_MS - Number(recentOtp.age_ms)) / 1000));
         return res.status(429).json({
             success: false,
             message: `Please wait ${waitSeconds} second${waitSeconds === 1 ? '' : 's'} before requesting another code.`,
@@ -594,8 +659,17 @@ router.post('/fallback/verify-otp', async (req: Request, res: Response, next: Ne
       return res.status(400).json({ success: false, message: 'Email is required' });
     }
 
+    // Past the day's wrong guesses even the right code is refused: a guesser
+    // must not be able to keep going until they land on it.
+    const usage = await emailCodeDayUsage(normalizedPhone);
+    if (overDailyCap(usage, false)) {
+      await alertEmailCodeAbuse(user, normalizedPhone);
+      return res.status(429).json(EMAIL_CODES_PAUSED);
+    }
+
     const isValid = await storage.verifyOtp(normalizedPhone, targetEmail, code, 'fallback_login');
     if (!isValid) {
+      if (usage.wrong + 1 >= EMAIL_CODE_WRONG_PER_DAY) await alertEmailCodeAbuse(user, normalizedPhone);
       return res.status(400).json({ success: false, message: 'Invalid or expired OTP' });
     }
 
