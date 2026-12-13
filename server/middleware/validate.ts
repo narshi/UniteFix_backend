@@ -27,7 +27,7 @@ export function validateBody(schema: ZodSchema) {
                 return res.status(400).json({
                     success: false,
                     message: 'Validation failed',
-                    errors: error.errors.map(e => ({
+                    errors: error.issues.map(e => ({
                         field: e.path.join('.'),
                         message: e.message,
                     })),
@@ -51,7 +51,7 @@ export function validateQuery(schema: ZodSchema) {
                 return res.status(400).json({
                     success: false,
                     message: 'Invalid query parameters',
-                    errors: error.errors.map(e => ({
+                    errors: error.issues.map(e => ({
                         field: e.path.join('.'),
                         message: e.message,
                     })),
@@ -75,7 +75,7 @@ export function validateParams(schema: ZodSchema) {
                 return res.status(400).json({
                     success: false,
                     message: 'Invalid route parameters',
-                    errors: error.errors.map(e => ({
+                    errors: error.issues.map(e => ({
                         field: e.path.join('.'),
                         message: e.message,
                     })),

@@ -155,7 +155,7 @@ function errorHandler(err: Error, req: Request, res: Response, next: NextFunctio
     return res.status(400).json({
       success: false,
       message: 'Validation failed',
-      errors: (err as any).errors
+      errors: (err as any).issues
     });
   }
 

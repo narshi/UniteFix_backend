@@ -81,7 +81,8 @@ export const hubAnyModule = (mods: string[]) => (req: Request, res: Response, ne
 };
 
 const slot = z.enum(['am', 'pm', 'full']);
-const rates = z.record(z.enum(['weekday', 'weekend', 'peak']), z.record(slot, z.number().nullable())).optional();
+// partialRecord: any of the three may be given (zod 4's record with enum keys would demand all three).
+const rates = z.partialRecord(z.enum(['weekday', 'weekend', 'peak']), z.partialRecord(slot, z.number().nullable())).optional();
 const spaceSchema = z.object({
     name: z.string().max(80).optional(), kind: z.string().max(20).optional(), description: z.string().max(1000).nullable().optional(),
     seated: z.number().int().nullable().optional(), floating: z.number().int().nullable().optional(), areaSqft: z.number().nullable().optional(),

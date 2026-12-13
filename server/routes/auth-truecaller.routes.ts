@@ -454,7 +454,7 @@ router.post('/truecaller/verify', async (req: Request, res: Response, next: Next
       return res.status(400).json({
         success: false,
         message: 'Validation failed',
-        errors: error.errors.map(e => ({ field: e.path.join('.'), message: e.message })),
+        errors: error.issues.map(e => ({ field: e.path.join('.'), message: e.message })),
       });
     }
     logger.error('[TC_AUTH] Unexpected error', { error: error.message });
@@ -619,7 +619,7 @@ router.post('/fallback/request-otp', async (req: Request, res: Response, next: N
     });
   } catch (error: any) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ success: false, message: error.errors[0].message });
+      return res.status(400).json({ success: false, message: error.issues[0].message });
     }
     next(error);
   }
@@ -747,7 +747,7 @@ router.post('/fallback/verify-otp', async (req: Request, res: Response, next: Ne
     });
   } catch (error: any) {
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ success: false, message: error.errors[0].message });
+      return res.status(400).json({ success: false, message: error.issues[0].message });
     }
     next(error);
   }
@@ -1023,7 +1023,7 @@ router.post('/fallback/firebase-verify', async (req: Request, res: Response, nex
   } catch (error: any) {
     logger.error('[FIREBASE_AUTH] Error', { error: error.message });
     if (error instanceof z.ZodError) {
-      return res.status(400).json({ success: false, message: 'Invalid request data', errors: error.errors });
+      return res.status(400).json({ success: false, message: 'Invalid request data', errors: error.issues });
     }
     next(error);
   }

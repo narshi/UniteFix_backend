@@ -177,7 +177,7 @@ export function registerAdminManagementRoutes(app: Express) {
             if (!parsed.success) {
                 return res.status(400).json({
                     success: false, message: "Validation failed",
-                    errors: parsed.error.errors.map(e => ({ field: e.path.join('.'), message: e.message })),
+                    errors: parsed.error.issues.map(e => ({ field: e.path.join('.'), message: e.message })),
                 });
             }
             const actor = (req as any).admin as { userId: number; username: string };
@@ -392,7 +392,7 @@ export function registerAdminManagementRoutes(app: Express) {
             if (!parsed.success) {
                 return res.status(400).json({
                     success: false, message: "Validation failed",
-                    errors: parsed.error.errors.map(e => ({ field: e.path.join('.'), message: e.message })),
+                    errors: parsed.error.issues.map(e => ({ field: e.path.join('.'), message: e.message })),
                 });
             }
             const actor = (req as any).admin as { userId: number; username: string };

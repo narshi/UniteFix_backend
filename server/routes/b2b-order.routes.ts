@@ -25,8 +25,8 @@ const paiseToRupees = (p: number | null | undefined) => p == null ? null : Math.
 const placeSchema = z.object({
     items: z.array(z.object({ sparePartId: z.number().int().positive(), quantity: z.number().int().min(1).max(10_000) })).min(1).max(60),
     paymentMode: z.enum(['prepaid', 'credit']).default('prepaid'),
-    deliveryAddress: z.record(z.unknown()).optional().nullable(),
-    deliveryContact: z.record(z.unknown()).optional().nullable(),
+    deliveryAddress: z.record(z.string(), z.unknown()).optional().nullable(),
+    deliveryContact: z.record(z.string(), z.unknown()).optional().nullable(),
     notes: z.string().trim().max(500).optional().nullable(),
 });
 const verifySchema = z.object({

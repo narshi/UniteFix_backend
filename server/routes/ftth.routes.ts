@@ -215,7 +215,7 @@ const bulkImportCustomersSchema = z.object({
         installationAddress: z.string().optional().nullable(),
         validTill: z.string().optional().nullable(),
     }),
-    rows: z.array(z.record(z.any())).min(1).max(10000),
+    rows: z.array(z.record(z.string(), z.any())).min(1).max(10000),
 });
 
 /** One customer, typed in by the operator. Mirrors a bulk-import row. */
