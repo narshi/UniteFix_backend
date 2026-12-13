@@ -75,6 +75,7 @@ import { registerCelebrationsRoutes } from "./routes/celebrations.routes";
 import { registerPortfolioRoutes } from "./routes/portfolio.routes";
 import { registerAccountDeletionRoutes } from "./routes/account-deletion.routes";
 import { registerNewsRoutes } from "./routes/news.routes";
+import { registerAdminSecurityRoutes } from "./routes/admin-security.routes";
 import { registerWarrantyRoutes } from "./routes/warranty.routes";
 import { registerBusinessPartnerRoutes } from "./routes/business-partner.routes";
 import { registerPartnerHubRoutes } from "./routes/partner-hub.routes";
@@ -401,7 +402,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Admin Login — rate-limited: 5 attempts per 15 min
-  app.post("/api/admin/auth/login", authLimiter, async (req, res, next) => {
+  // authLimiter already covers /api/admin/auth (app.use above); applying it here too counted every attempt twice.
+  app.post("/api/admin/auth/login", async (req, res, next) => {
     try {
       const { username, password } = req.body;
 
@@ -3431,6 +3433,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerPortfolioRoutes(app); // Photographers: portfolio (albums, photos, clips, films), dates and shoot requests
   registerAccountDeletionRoutes(app); // Customers and experts ask to delete their account; staff approve or deny
   registerNewsRoutes(app); // Newspapers: media partners publish editions; readers follow, read and share them
+  registerAdminSecurityRoutes(app); // Staff security tools: rate-limit report, login locks, sessions
   registerWarrantyRoutes(app); // Spare-part provenance + warranty claims
   registerBusinessPartnerRoutes(app); // Business partners (ISPs, shops, installers) — party model + /api/b2b
   registerPartnerHubRoutes(app); // Partner Hub: apply, onboarding, team, documents (/api/hub, /api/admin/hub)

@@ -52,6 +52,8 @@ const RULES: Rule[] = [
     { test: /^\/audit-logs(\/|$)/, area: 'audit' },
     { test: /^\/admins(\/|$)/, area: 'accounts' },
     { test: /^\/roles(\/|$)/, area: 'accounts' },
+    // Rate-limit report, login locks, sessions (routes also require super admin where noted).
+    { test: /^\/security(\/|$)/, area: 'accounts' },
     { test: /^\/config(\/|$)/, area: 'settings' },
     { test: /^\/integrations(\/|$)/, area: 'settings' },
     // Settings → App updates (force update); saving also needs super admin.
