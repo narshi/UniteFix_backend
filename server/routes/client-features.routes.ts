@@ -10,6 +10,7 @@
  * - User support tickets
  */
 
+import { isPhoto, UploadRejected } from '../lib/upload-types';
 import type { Express, Request, Response, NextFunction } from "express";
 import multer from "multer";
 import jwt from "jsonwebtoken";
@@ -564,8 +565,8 @@ export function registerClientFeatureRoutes(app: Express) {
         storage: multer.memoryStorage(),
         limits: { fileSize: 5 * 1024 * 1024 },
         fileFilter: (_req, file, cb) => {
-            if (file.mimetype.startsWith('image/')) cb(null, true);
-            else cb(new Error('Only image files are allowed'));
+            if (isPhoto(file)) cb(null, true);
+            else cb(new UploadRejected('Upload a photo: JPG, PNG, WebP or HEIC.'));
         },
     });
 

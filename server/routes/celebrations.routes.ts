@@ -37,6 +37,7 @@
  *     GET    /api/admin/hub/celebrations/bookings, /reviews; POST /reviews/:id
  */
 
+import { UploadRejected } from '../lib/upload-types';
 import type { Express, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -65,7 +66,7 @@ const parse = <T>(schema: z.ZodType<T>, body: unknown): T => {
 export const photoUpload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 12 * 1024 * 1024 },
-    fileFilter: (_req, file, cb) => (/^image\/(jpeg|png|webp)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Upload a JPG, PNG or WebP photo.'))),
+    fileFilter: (_req, file, cb) => (/^image\/(jpeg|png|webp)$/.test(file.mimetype) ? cb(null, true) : cb(new UploadRejected('Upload a JPG, PNG or WebP photo.'))),
 });
 export async function uploadPhotoFrom(req: any, folder: string, max = 2000) {
     if (!req.file) throw new HubError('Choose a photo.', 'NO_FILE');

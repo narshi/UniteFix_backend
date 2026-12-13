@@ -426,6 +426,8 @@ export class FtthService {
         customer: { name?: string | null; email?: string | null; phone?: string | null };
         /** Optional add-ons the customer opted into. Mandatory ones bill regardless. */
         selectedAddonIds?: number[];
+        /** The signed-in customer paying: may track this recharge later. */
+        paidByUserId?: number | null;
     }) {
         const { connection, plan, customer } = params;
         const quote = await this.quote(plan, connection.operatorId, params.selectedAddonIds ?? []);
@@ -433,6 +435,7 @@ export class FtthService {
         const recharge = await withTransaction(async (tx) => {
             const [row] = await tx.insert(ftthRecharges).values({
                 connectionId: connection.id,
+                paidByUserId: params.paidByUserId ?? null,
                 planId: plan.id,
                 planName: quote.planName,
                 speedMbps: quote.speedMbps,
@@ -992,6 +995,7 @@ export class FtthService {
             customerName: ftthConnections.customerName,
             operatorId: ftthConnections.operatorId,
             connectionUserId: ftthConnections.userId,
+            paidByUserId: ftthRecharges.paidByUserId,
         })
             .from(ftthRecharges)
             .innerJoin(ftthConnections, eq(ftthConnections.id, ftthRecharges.connectionId))
@@ -1000,7 +1004,9 @@ export class FtthService {
 
         if (!recharge) return null;
 
-        if (userId && recharge.connectionUserId && recharge.connectionUserId !== userId) {
+        // Only the connection's holder or the customer who paid for this
+        // recharge. An unlinked connection no longer opens it to everyone.
+        if (userId && recharge.connectionUserId !== userId && recharge.paidByUserId !== userId) {
             throw new Error('Unauthorized');
         }
 

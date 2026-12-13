@@ -8,6 +8,7 @@
  *            /api/admin/hub/partners/:id/field, /api/admin/hub/subcontract-invoices/run
  */
 
+import { isPhoto, UploadRejected } from '../lib/upload-types';
 import type { Express } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -33,7 +34,7 @@ function parse<S extends z.ZodTypeAny>(schema: S, body: unknown): z.infer<S> {
 
 const upload = multer({
     storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 },
-    fileFilter: (_req, file, cb) => (file.mimetype === 'application/pdf' || file.mimetype.startsWith('image/')) ? cb(null, true) : cb(new Error('Upload a PDF or an image.')),
+    fileFilter: (_req, file, cb) => (file.mimetype === 'application/pdf' || isPhoto(file)) ? cb(null, true) : cb(new UploadRejected('Upload a PDF or an image.')),
 });
 
 export function registerHubFieldRoutes(app: Express) {

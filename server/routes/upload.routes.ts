@@ -9,6 +9,7 @@
  * Uses multer for multipart/form-data parsing with memory storage.
  */
 
+import { isPhoto, UploadRejected } from '../lib/upload-types';
 import type { Express, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import { authenticateToken } from '../middleware/auth.middleware';
@@ -23,10 +24,10 @@ const upload = multer({
     files: 5,
   },
   fileFilter: (_req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) {
+    if (isPhoto(file)) {
       cb(null, true);
     } else {
-      cb(new Error('Only image files (JPEG, PNG, WebP) are allowed'));
+      cb(new UploadRejected('Upload a photo: JPG, PNG, WebP or HEIC.'));
     }
   },
 });

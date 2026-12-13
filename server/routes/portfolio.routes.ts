@@ -19,6 +19,7 @@
  *     POST   /api/public/photographers/:code/estimate, /request
  */
 
+import { UploadRejected } from '../lib/upload-types';
 import type { Express } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -43,7 +44,7 @@ const parse = <T>(schema: z.ZodType<T>, body: unknown): T => {
 const clipUpload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 60 * 1024 * 1024 },
-    fileFilter: (_req, file, cb) => (/^video\/(mp4|quicktime|webm|x-m4v)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Upload an MP4, MOV or WebM clip.'))),
+    fileFilter: (_req, file, cb) => (/^video\/(mp4|quicktime|webm|x-m4v)$/.test(file.mimetype) ? cb(null, true) : cb(new UploadRejected('Upload an MP4, MOV or WebM clip.'))),
 });
 const slot = z.enum(['am', 'pm', 'full']);
 const pick = z.object({

@@ -106,6 +106,15 @@ export function registerWarrantyRoutes(app: Express) {
     app.get('/api/bookings/:id/parts', authenticateAny, async (req: Request, res: Response, next: NextFunction) => {
         try {
             const bookingId = parseInt(req.params.id);
+            // Only the customer who booked it, or the technician on the job.
+            const [booking] = await db.select({ userId: serviceRequests.userId, providerId: serviceRequests.providerId }).from(serviceRequests)
+                .where(eq(serviceRequests.id, bookingId)).limit(1);
+            if (!booking) return res.status(404).json({ success: false, message: 'Booking not found' });
+            const userId = (req as any).user?.userId ?? (req as any).user?.id;
+            const partnerId = (req as any).partner?.partnerId;
+            if (!(userId && booking.userId === userId) && !(partnerId && booking.providerId === partnerId)) {
+                return res.status(403).json({ success: false, message: 'This is not your booking' });
+            }
             const items = await getPartItems(bookingId);
             res.json({
                 success: true,
@@ -318,7 +327,12 @@ export function registerWarrantyRoutes(app: Express) {
     /** Partner-side: the parts I recorded, and whether the paperwork is complete. */
     app.get('/api/partner/bookings/:id/parts', authenticatePartner, async (req: Request, res: Response, next: NextFunction) => {
         try {
-            const items = await getPartItems(parseInt(req.params.id));
+            // Only the technician assigned to this job.
+            const bookingId = parseInt(req.params.id);
+            const [job] = await db.select({ providerId: serviceRequests.providerId }).from(serviceRequests).where(eq(serviceRequests.id, bookingId)).limit(1);
+            const partnerId = (req as any).partner?.partnerId;
+            if (!job || !partnerId || job.providerId !== partnerId) return res.status(404).json({ success: false, message: 'Job not found.' });
+            const items = await getPartItems(bookingId);
             res.json({
                 success: true,
                 data: {

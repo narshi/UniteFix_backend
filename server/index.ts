@@ -7,6 +7,7 @@ import { canonicalHost, assetLinks, ownOrigins } from "./lib/public-url";
 import { setupVite, serveStatic, log } from "./vite";
 import { pool, runStartupMigrations } from "./db";
 import logger from "./lib/logger";
+import { uploadErrorMessage } from "./lib/upload-types";
 import { startBackgroundJobs, stopBackgroundJobs } from "./services/task_queues";
 import { requestIdMiddleware } from "./middleware/request-id";
 
@@ -215,6 +216,9 @@ app.use((req, res, next) => {
     if (err?.code === '23503') {
       return res.status(409).json({ success: false, message: 'Other records still refer to this one; change or remove those first.' + (err.detail ? ` ${err.detail}` : '') });
     }
+    // A refused upload (wrong type, too large): say why, as 400.
+    const uploadMsg = uploadErrorMessage(err);
+    if (uploadMsg) return res.status(400).json({ success: false, code: err?.code ?? 'UPLOAD_REJECTED', message: uploadMsg });
     if (typeof err?.message === 'string' && /^Validation Error:/i.test(err.message)) {
       return res.status(400).json({ success: false, message: err.message.replace(/^Validation Error:\s*/i, '') });
     }

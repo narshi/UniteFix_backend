@@ -1,3 +1,4 @@
+import { isPhoto, UploadRejected } from "../lib/upload-types";
 import { requireRecentMfa } from "../services/mfa.service";
 import { PayoutGuard } from "../services/payout-guard.service";
 import { SecondApproval, ApprovalError } from "../services/second-approval.service";
@@ -22,10 +23,10 @@ const proofUpload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 5 * 1024 * 1024, files: 1 },
     fileFilter: (_req, file, cb) => {
-        if (file.mimetype.startsWith('image/')) {
+        if (isPhoto(file)) {
             cb(null, true);
         } else {
-            cb(new Error('Only image files (JPEG, PNG, WebP) are allowed'));
+            cb(new UploadRejected('Upload a photo: JPG, PNG, WebP or HEIC.'));
         }
     },
 });

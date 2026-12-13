@@ -2311,6 +2311,8 @@ export const ftthRecharges = pgTable("ftth_recharges", {
   // The operator confirming they performed the recharge in their own portal.
   fulfilledAt: timestamp("fulfilled_at"),
   fulfilledByAdminId: integer("fulfilled_by_admin_id").references(() => adminUsers.id),
+  /** The customer who started (and pays for) this recharge: may track it even if the connection later changes hands. */
+  paidByUserId: integer("paid_by_user_id"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 }, (table) => ({

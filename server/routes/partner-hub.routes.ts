@@ -6,6 +6,7 @@
  *   Staff       /api/admin/hub/*  (authenticateAdmin; 'partners' capability via the /api/admin guard)
  */
 
+import { isPhoto, UploadRejected } from '../lib/upload-types';
 import type { Express, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -66,8 +67,8 @@ const docUpload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 8 * 1024 * 1024 },
     fileFilter: (_req, file, cb) => {
-        if (file.mimetype === 'application/pdf' || file.mimetype.startsWith('image/')) cb(null, true);
-        else cb(new Error('Upload a PDF or an image (JPG, PNG).'));
+        if (file.mimetype === 'application/pdf' || isPhoto(file)) cb(null, true);
+        else cb(new UploadRejected('Upload a PDF or an image (JPG, PNG).'));
     },
 });
 

@@ -7,6 +7,7 @@
  *            /api/admin/hub/fee-invoices/run, /api/admin/hub/b2b-invoices/backfill
  */
 
+import { isPhoto, UploadRejected } from '../lib/upload-types';
 import type { Express, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -44,7 +45,7 @@ const billSchema = z.object({
 
 const upload = multer({
     storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 },
-    fileFilter: (_req, file, cb) => (file.mimetype === 'application/pdf' || file.mimetype.startsWith('image/')) ? cb(null, true) : cb(new Error('Upload a PDF or an image.')),
+    fileFilter: (_req, file, cb) => (file.mimetype === 'application/pdf' || isPhoto(file)) ? cb(null, true) : cb(new UploadRejected('Upload a PDF or an image.')),
 });
 
 export function docView(d: typeof taxDocuments.$inferSelect) {

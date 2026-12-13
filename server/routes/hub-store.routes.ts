@@ -8,6 +8,7 @@
  *
  */
 
+import { isPhoto, UploadRejected } from '../lib/upload-types';
 import type { Express } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -36,7 +37,7 @@ function parse<S extends z.ZodTypeAny>(schema: S, body: unknown): z.infer<S> {
 }
 const upload = multer({
     storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 },
-    fileFilter: (_req, file, cb) => file.mimetype.startsWith('image/') ? cb(null, true) : cb(new Error('Upload an image.')),
+    fileFilter: (_req, file, cb) => isPhoto(file) ? cb(null, true) : cb(new UploadRejected('Upload an image.')),
 });
 const itemsSchema = z.array(z.object({ productId: z.number().int(), quantity: z.number().int().min(1).max(20), withInstallation: z.boolean().optional() })).min(1).max(50);
 

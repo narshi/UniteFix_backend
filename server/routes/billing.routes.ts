@@ -588,7 +588,9 @@ export function registerBillingRoutes(app: Express) {
             const [booking] = await db.select().from(serviceRequests)
                 .where(eq(serviceRequests.id, bookingId)).limit(1);
 
-            if (!booking) {
+            // Only the customer's own booking (the link names its id and status).
+            const callerId = (req as any).user?.userId ?? (req as any).user?.id;
+            if (!booking || booking.userId !== callerId) {
                 return res.status(404).json({ success: false, message: 'Booking not found' });
             }
 

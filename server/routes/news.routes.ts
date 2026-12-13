@@ -44,6 +44,7 @@
  *     HTML itself, so WhatsApp and others show them when the link is pasted.
  */
 
+import { UploadRejected } from '../lib/upload-types';
 import express, { type Express, type Request } from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -70,9 +71,9 @@ const editionUpload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: MAX_PDF_BYTES, files: 2 },
     fileFilter: (_req, file, cb) => {
-        if (file.fieldname === 'file') return file.mimetype === 'application/pdf' || /\.pdf$/i.test(file.originalname) ? cb(null, true) : cb(new Error('Upload the edition as a PDF.'));
-        if (file.fieldname === 'preview') return /^image\/(jpeg|png|webp)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('The preview must be an image.'));
-        cb(new Error('Unexpected file'));
+        if (file.fieldname === 'file') return file.mimetype === 'application/pdf' || /\.pdf$/i.test(file.originalname) ? cb(null, true) : cb(new UploadRejected('Upload the edition as a PDF.'));
+        if (file.fieldname === 'preview') return /^image\/(jpeg|png|webp)$/.test(file.mimetype) ? cb(null, true) : cb(new UploadRejected('The preview must be an image.'));
+        cb(new UploadRejected('Unexpected file'));
     },
 }).fields([{ name: 'file', maxCount: 1 }, { name: 'preview', maxCount: 1 }]);
 
@@ -354,13 +355,17 @@ export function registerNewsRoutes(app: Express) {
         try {
             const e = await NewsService.publicEditionQuiet(String(req.params.token));
             if (!e?.previewUrl) return res.status(404).end();
+            // Only ever a photo (never SVG, which can carry script), and only a
+            // redirect to our own Cloudinary — whatever ends up in the column.
             if (e.previewUrl.startsWith('data:')) {
-                const m = /^data:(image\/[\w+.-]+);base64,(.*)$/.exec(e.previewUrl);
+                const m = /^data:(image\/(?:jpeg|png|webp));base64,(.*)$/.exec(e.previewUrl);
                 if (!m) return res.status(404).end();
                 res.setHeader('Content-Type', m[1]);
+                res.setHeader('X-Content-Type-Options', 'nosniff');
                 res.setHeader('Cache-Control', 'public, max-age=86400');
                 return res.end(Buffer.from(m[2], 'base64'));
             }
+            if (!/^https:\/\/res\.cloudinary\.com\//.test(e.previewUrl) || /\.svg(\?|$)/i.test(e.previewUrl)) return res.status(404).end();
             res.redirect(302, e.previewUrl);
         } catch (err) { next(err); }
     });

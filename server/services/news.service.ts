@@ -51,7 +51,17 @@ const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const isDay = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
 const token = () => crypto.randomBytes(12).toString('base64url');
-const SECRET = () => process.env.JWT_SECRET || 'dev-news-secret';
+/**
+ * Reader links (30 minutes) have their own key: NEWS_LINK_SECRET if set,
+ * else one derived from JWT_SECRET for this purpose only, so a reader-link
+ * signature can never stand in for a login token. No built-in fallback: the
+ * server doesn't start without JWT_SECRET.
+ */
+const SECRET = () => {
+    if (process.env.NEWS_LINK_SECRET) return process.env.NEWS_LINK_SECRET;
+    if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET (or NEWS_LINK_SECRET) is required to sign reader links');
+    return crypto.createHash('sha256').update(`news-reader-links:${process.env.JWT_SECRET}`).digest('hex');
+};
 /** Readers see a paper only while UniteFix has it live and its business is active (not paused or disabled). */
 const readable = () => and(eq(newsPapers.status, 'live'), sql`exists (select 1 from business_partners bp where bp.id = ${newsPapers.businessPartnerId} and bp.status = 'active')`);
 

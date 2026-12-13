@@ -2930,6 +2930,7 @@ export function registerFtthRoutes(app: Express) {
                     connection, plan,
                     customer: { name: user?.username, email: user?.email, phone: user?.phone },
                     selectedAddonIds: addonIds ?? [],
+                    paidByUserId: userId,
                 });
 
                 res.json({

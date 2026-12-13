@@ -233,6 +233,22 @@ export async function runStartupMigrations(): Promise<void> {
       CREATE INDEX IF NOT EXISTS payout_approvals_stage_created_idx ON payout_approvals (stage, created_at);
     `);
 
+    // 6j. Who started (pays for) a broadband recharge, so only they or the
+    // connection's holder can track it. Nullable; older rows stay as they are.
+    await client.query(`ALTER TABLE ftth_recharges ADD COLUMN IF NOT EXISTS paid_by_user_id INTEGER;`);
+
+    // 6k. The audit log is append-only (a trigger; no rows change). Production
+    // only: see server/lib/audit-lock.ts. A failure here must not stop startup.
+    try {
+      const { auditLockAction, AUDIT_LOCK_INSTALL, AUDIT_LOCK_REMOVE } = await import('./lib/audit-lock');
+      const action = auditLockAction();
+      if (action === 'install') await client.query(AUDIT_LOCK_INSTALL);
+      if (action === 'remove') await client.query(AUDIT_LOCK_REMOVE);
+      if (action) console.log(`[migrations] audit log lock: ${action === 'install' ? 'on' : 'off'}`);
+    } catch (e: any) {
+      console.warn(`[migrations] audit log lock not applied: ${e?.message}`);
+    }
+
     // 7. employees.negative_balance_flag
     //
     // NOT this feature's column — it was added to shared/schema.ts without a

@@ -13,6 +13,7 @@
  *           POST     /api/public/events/:code/request    send it: enquiry + drafted quotation
  */
 
+import { UploadRejected } from '../lib/upload-types';
 import type { Express } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
@@ -31,7 +32,7 @@ const parse = <T>(schema: z.ZodType<T>, body: unknown): T => {
 const photoUpload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 10 * 1024 * 1024 },
-    fileFilter: (_req, file, cb) => (/^image\/(jpeg|png|webp)$/.test(file.mimetype) ? cb(null, true) : cb(new Error('Upload a JPG, PNG or WebP photo.'))),
+    fileFilter: (_req, file, cb) => (/^image\/(jpeg|png|webp)$/.test(file.mimetype) ? cb(null, true) : cb(new UploadRejected('Upload a JPG, PNG or WebP photo.'))),
 });
 const selectionSchema = z.object({
     guests: z.number().int().positive().max(100000).optional().nullable(),
