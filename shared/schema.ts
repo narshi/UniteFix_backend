@@ -1751,6 +1751,8 @@ export const refreshTokens = pgTable("refresh_tokens", {
   tokenHash: text("token_hash").notNull().unique(), // SHA-256 hash of the refresh token
   userRole: text("user_role").notNull(), // 'user', 'serviceman', 'admin'
   deviceInfo: text("device_info"), // Optional: device identifier for multi-device support
+  /** The sign-in this token belongs to (auth_sessions); carried across every rotation. Null on tokens from before sessions. */
+  sessionId: integer("session_id"),
   expiresAt: timestamp("expires_at").notNull(),
   createdAt: timestamp("created_at").defaultNow(),
 }, (table) => ({
@@ -1758,6 +1760,36 @@ export const refreshTokens = pgTable("refresh_tokens", {
   userIdx: index("refresh_tokens_user_idx").on(table.userId),
   expiresIdx: index("refresh_tokens_expires_idx").on(table.expiresAt),
 }));
+
+/**
+ * One row per sign-in: an app login (users) or a website login (admin_users —
+ * staff, Partner Hub, operators). What it is, where from, when last active,
+ * and whether it has ended. Kept 90 days after it ends (SessionService.cleanup).
+ * Location is only what Cloudflare tells us (country, sometimes city) — no
+ * third-party IP lookups.
+ */
+export const authSessions = pgTable("auth_sessions", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").references(() => users.id, { onDelete: 'cascade' }),
+  adminUserId: integer("admin_user_id").references(() => adminUsers.id, { onDelete: 'cascade' }),
+  kind: text("kind").notNull(),                 // 'app' | 'web'
+  role: text("role"),
+  platform: text("platform"),                   // 'android' | 'ios' | 'web' | 'unknown'
+  appVersion: text("app_version"),              // the app's build number, when it says
+  userAgent: text("user_agent"),
+  ip: text("ip"),
+  country: text("country"),
+  city: text("city"),
+  createdAt: timestamp("created_at").notNull(),
+  lastSeenAt: timestamp("last_seen_at").notNull(),
+  endedAt: timestamp("ended_at"),
+  endedReason: text("ended_reason"),            // 'signed_out' | 'ended_by_staff' | 'ended_by_user' | 'replaced'
+  endedBy: integer("ended_by"),                 // admin_users.id when staff ended it
+}, (t) => ({
+  userIdx: index("auth_sessions_user_idx").on(t.userId),
+  adminIdx: index("auth_sessions_admin_idx").on(t.adminUserId),
+}));
+export type AuthSession = typeof authSessions.$inferSelect;
 
 export const insertRefreshTokenSchema = createInsertSchema(refreshTokens).omit({
   id: true,

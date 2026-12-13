@@ -402,6 +402,15 @@ async function cleanupExpiredRefreshTokens(): Promise<void> {
     } catch (err: any) {
         logger.error('[CRON] Refresh token cleanup job failed', { error: err.message });
     }
+    // Sign-in sessions: close the ones that can no longer be used, and delete
+    // those that ended more than 90 days ago.
+    try {
+        const { SessionService } = await import("./session.service");
+        const { closed, purged } = await SessionService.cleanup();
+        if (closed || purged) logger.info(`[CRON] Sessions: ${closed} closed as expired, ${purged} older than 90 days removed`);
+    } catch (err: any) {
+        logger.error('[CRON] Session cleanup failed', { error: err.message });
+    }
 }
 
 // ==================== JOB 7: ASSIGNMENT TIMEOUT ====================

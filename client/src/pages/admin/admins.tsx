@@ -31,9 +31,10 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
 import { useAdminMe } from "@/lib/admin-auth";
-import { ShieldCheck, UserPlus, Shield, Router, Plus, Trash2, KeyRound } from "lucide-react";
+import { ShieldCheck, UserPlus, Shield, Router, Plus, Trash2, KeyRound, MonitorSmartphone } from "lucide-react";
+import { SessionsPanel } from "@/components/admin/SessionsPanel";
 import { format } from "date-fns";
 import { ListSearch, useListSearch } from "@/components/admin/ListSearch";
 
@@ -74,9 +75,24 @@ interface DeleteImpact {
 export default function AdminsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { admin: me, isSuperAdmin } = useAdminMe();
+  const { admin: me, isSuperAdmin, can } = useAdminMe();
+  const canEndSessions = isSuperAdmin || can("accounts:manage");
 
-  const [tab, setTab] = useState<"accounts" | "roles">("accounts");
+  const [tab, setTab] = useState<"accounts" | "roles" | "sign-ins">("accounts");
+  /** Whose sign-ins are open in the dialog. */
+  const [sessionsOf, setSessionsOf] = useState<{ label: string; who: { userId?: number; adminUserId?: number } } | null>(null);
+  const [phoneLookup, setPhoneLookup] = useState("");
+  const [lookupUserId, setLookupUserId] = useState<number | null>(null);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const findByPhone = async () => {
+    setLookupError(null); setLookupUserId(null);
+    const digits = phoneLookup.replace(/\D/g, "");
+    if (digits.length < 10) { setLookupError("Enter a 10-digit phone number."); return; }
+    try {
+      const r = await apiRequest("GET", `/api/admin/security/sessions?phone=${digits.slice(-10)}`);
+      setLookupUserId(r?.account?.userId ?? null);
+    } catch (e) { setLookupError(apiErrorMessage(e)); }
+  };
   const [showArchived, setShowArchived] = useState(false);
 
   const [creatingAccount, setCreatingAccount] = useState(false);
@@ -263,7 +279,7 @@ export default function AdminsPage() {
         </div>
         {isSuperAdmin && (
           <div className="flex gap-2">
-            {tab === "accounts" ? (
+            {tab === "sign-ins" ? null : tab === "accounts" ? (
               <Button onClick={() => setCreatingAccount(true)} className="bg-[hsl(217,91%,60%)] hover:bg-[hsl(217,91%,55%)] text-white">
                 <UserPlus className="w-4 h-4 mr-2" /> Add account
               </Button>
@@ -277,7 +293,7 @@ export default function AdminsPage() {
       </div>
 
       <div className="flex gap-2 mb-6">
-        {(["accounts", "roles"] as const).map(t => (
+        {(["accounts", "roles", "sign-ins"] as const).map(t => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -287,7 +303,7 @@ export default function AdminsPage() {
                 : "text-[hsl(215,20%,65%)] border border-[rgba(255,255,255,0.08)] hover:bg-[rgba(255,255,255,0.04)]"
             }`}
           >
-            {t} ({t === "accounts" ? accounts.length : roles.length})
+            {t === "sign-ins" ? t : `${t} (${t === "accounts" ? accounts.length : roles.length})`}
           </button>
         ))}
       </div>
@@ -367,6 +383,13 @@ export default function AdminsPage() {
                         </p>
                       </div>
 
+                      {!archived && (
+                        <Button size="sm" variant="ghost" className="h-8 text-xs text-[hsl(215,20%,75%)]"
+                          title="Where this account is signed in"
+                          onClick={() => setSessionsOf({ label: row.username, who: { adminUserId: row.id } })}>
+                          <MonitorSmartphone className="w-3.5 h-3.5 mr-1" /> Sign-ins
+                        </Button>
+                      )}
                       {isSuperAdmin && !archived && (
                         <div className="flex items-center gap-2 flex-wrap">
                           <Select
@@ -426,6 +449,37 @@ export default function AdminsPage() {
           </CardContent>
         </Card>
       )}
+
+      {tab === "sign-ins" && (
+        <Card className="glass-card border-[rgba(255,255,255,0.08)] mb-6">
+          <CardHeader className="border-b border-[rgba(255,255,255,0.06)]">
+            <CardTitle className="text-xl text-white">App sign-ins</CardTitle>
+            <p className="text-sm text-[hsl(215,20%,65%)]">
+              Find a customer's or partner's app account by phone number to see where it is signed in, and sign a lost or unknown device out.
+              Website logins (staff, Partner Hub, operators): use Sign-ins on the account under Accounts.
+            </p>
+          </CardHeader>
+          <CardContent className="pt-5 space-y-4">
+            <form className="flex gap-2 max-w-md" onSubmit={(e) => { e.preventDefault(); findByPhone(); }}>
+              <Input value={phoneLookup} onChange={(e) => setPhoneLookup(e.target.value)} placeholder="Phone number"
+                inputMode="tel" className="bg-[rgba(255,255,255,0.03)] border-[rgba(255,255,255,0.08)] text-white" />
+              <Button type="submit">Find</Button>
+            </form>
+            {lookupError && <p className="text-sm text-[hsl(347,77%,65%)]">{lookupError}</p>}
+            {lookupUserId && <SessionsPanel key={lookupUserId} who={{ userId: lookupUserId }} canEnd={canEndSessions} />}
+          </CardContent>
+        </Card>
+      )}
+
+      <Dialog open={!!sessionsOf} onOpenChange={(o) => { if (!o) setSessionsOf(null); }}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Sign-ins: {sessionsOf?.label}</DialogTitle>
+            <DialogDescription>Where this login is signed in on the website. Signing one out takes effect on its next click.</DialogDescription>
+          </DialogHeader>
+          {sessionsOf && <SessionsPanel who={sessionsOf.who} canEnd={canEndSessions} />}
+        </DialogContent>
+      </Dialog>
 
       {tab === "roles" && (
         <div className="grid gap-4 lg:grid-cols-2">

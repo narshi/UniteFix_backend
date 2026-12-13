@@ -7,7 +7,7 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, notifySignOut } from "@/lib/queryClient";
 import type { HubModule, HubPermission, HubRole } from "@shared/hub";
 import { ROLE_PERMISSIONS } from "@shared/hub";
 
@@ -52,6 +52,7 @@ export const inr = (n: number | null | undefined) =>
   n == null ? "—" : `₹${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function signOut() {
+  notifySignOut();
   localStorage.removeItem("adminToken");
   localStorage.removeItem("adminUser");
   window.location.href = "/";

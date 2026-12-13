@@ -76,6 +76,7 @@
     "smoke:ftth-area": "tsx scripts/smoke-ftth-area.ts",
     "smoke:rate-limit": "tsx scripts/smoke-rate-limit.ts",
     "smoke:login-lockout": "tsx scripts/smoke-login-lockout.ts",
+    "smoke:sessions": "tsx scripts/smoke-sessions.ts",
     "smoke:partner-services": "tsx scripts/smoke-partner-services.ts",
     "smoke:partner-mobile-login": "tsx scripts/smoke-partner-mobile-login.ts",
     "smoke:refund-status": "tsx scripts/smoke-refund-status.ts",

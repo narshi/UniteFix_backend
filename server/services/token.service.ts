@@ -18,6 +18,8 @@ import logger from "../lib/logger";
 import { db } from "../db";
 import { refreshTokens } from "@shared/schema";
 import { eq, lt, and } from "drizzle-orm";
+import type { Request } from "express";
+import { SessionService, type EndReason } from "./session.service";
 
 if (!process.env.JWT_SECRET) {
     throw new Error("JWT_SECRET environment variable is required");
@@ -34,6 +36,8 @@ export interface TokenPayload {
     phone?: string;
     partnerId?: number;
     username?: string;
+    /** auth_sessions.id — lets an ended sign-in be refused at once (sessionGuard). */
+    sid?: number;
 }
 
 export interface TokenPair {
@@ -56,8 +60,13 @@ export class TokenService {
      * Generate access + refresh token pair.
      * Refresh token is stored as SHA-256 hash in the database.
      */
-    static async generateTokenPair(payload: TokenPayload, deviceInfo?: string): Promise<TokenPair> {
-        const accessToken = jwt.sign(payload, JWT_SECRET, {
+    static async generateTokenPair(payload: TokenPayload, deviceInfo?: string, opts: { req?: Request; sessionId?: number | null } = {}): Promise<TokenPair> {
+        // A new sign-in starts a session; a renewal passes the one it belongs to.
+        const sessionId = opts.sessionId ?? await SessionService.start({ userId: payload.userId, role: payload.role }, 'app', opts.req);
+        const claims: TokenPayload = { ...payload };
+        delete claims.sid;
+        if (sessionId) claims.sid = sessionId;
+        const accessToken = jwt.sign(claims, JWT_SECRET, {
             expiresIn: this.ACCESS_TOKEN_EXPIRY,
         });
 
@@ -73,6 +82,7 @@ export class TokenService {
             tokenHash: refreshHash,
             userRole: payload.role,
             deviceInfo: deviceInfo || null,
+            sessionId: sessionId ?? null,
             expiresAt,
         });
 
@@ -100,7 +110,7 @@ export class TokenService {
      * Refresh: validate refresh token, return new token pair.
      * Old refresh token is invalidated (rotation).
      */
-    static async refreshTokens(refreshToken: string): Promise<TokenPair | null> {
+    static async refreshTokens(refreshToken: string, req?: Request): Promise<TokenPair | null> {
         const refreshHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
 
         // Find the token in the database
@@ -130,6 +140,19 @@ export class TokenService {
             return null;
         }
 
+        // The sign-in was ended (by staff, by the person, by sign-out): refuse.
+        // A token from before sessions gets one now, so it shows up from here on.
+        let sessionId: number | null = stored.sessionId ?? null;
+        if (sessionId) {
+            if (!(await SessionService.renewed(sessionId, req))) {
+                await db.delete(refreshTokens).where(eq(refreshTokens.id, stored.id));
+                logger.info('Refresh refused: session ended', { userId: stored.userId, sessionId });
+                return null;
+            }
+        } else {
+            sessionId = await SessionService.start({ userId: stored.userId, role: stored.userRole }, 'app', req);
+        }
+
         // Rotate, but with a GRACE WINDOW rather than an immediate delete.
         //
         // Deleting straight away meant any client that failed to persist the new
@@ -154,14 +177,15 @@ export class TokenService {
             role: stored.userRole,
         };
 
-        return this.generateTokenPair(payload, stored.deviceInfo || undefined);
+        return this.generateTokenPair(payload, stored.deviceInfo || undefined, { req, sessionId });
     }
 
     /**
      * Revoke all refresh tokens for a user (logout from all devices)
      */
-    static async revokeUserTokens(userId: number): Promise<void> {
-        const result = await db.delete(refreshTokens)
+    static async revokeUserTokens(userId: number, reason: EndReason = 'signed_out'): Promise<void> {
+        await SessionService.endAllFor({ userId }, reason).catch((e: any) => logger.warn(`[SESSION] end on revoke failed: ${e?.message}`));
+        await db.delete(refreshTokens)
             .where(eq(refreshTokens.userId, userId));
         logger.info('Revoked all refresh tokens', { userId });
     }

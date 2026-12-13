@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useAdminMe } from "@/lib/admin-auth";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
+import { notifySignOut } from "@/lib/queryClient";
 
 /**
  * Every entry declares the capability it needs, and the menu is filtered by what
@@ -189,6 +190,7 @@ export default function Sidebar({ open = false, onClose }: SidebarProps) {
   }, [open, onClose]);
 
   const handleLogout = () => {
+    notifySignOut();
     localStorage.removeItem("adminToken");
     localStorage.removeItem("adminUser");
     window.location.reload();

@@ -88,7 +88,7 @@ async function reactivateDeletedAccountOnSignup(user: User, mode: string): Promi
 async function claimAccountForProvenPhone(user: User, via: string): Promise<User> {
     if (user.phoneVerified) return user;
 
-    await TokenService.revokeUserTokens(user.id);
+    await TokenService.revokeUserTokens(user.id, 'replaced');
     const updated = await storage.updateUser(user.id, {
         phoneVerified: true,
         emailVerified: false,
@@ -361,7 +361,7 @@ router.post('/truecaller/verify', async (req: Request, res: Response, next: Next
     }
 
     // Step 5: Generate token pair
-    const tokens = await TokenService.generateTokenPair({ userId: user.id, role: user.role });
+    const tokens = await TokenService.generateTokenPair({ userId: user.id, role: user.role }, undefined, { req });
 
     // Auto-link any pre-seeded FTTH broadband connections for this phone
     void FtthService.autoLinkCustomerConnections(user.id, user.phone);
@@ -646,7 +646,7 @@ router.post('/fallback/verify-otp', async (req: Request, res: Response, next: Ne
       user = await reactivateDeletedAccountOnSignup(user, mode);
     }
 
-    const tokens = await TokenService.generateTokenPair({ userId: user.id, role: user.role });
+    const tokens = await TokenService.generateTokenPair({ userId: user.id, role: user.role }, undefined, { req });
     void FtthService.autoLinkCustomerConnections(user.id, user.phone);
     let profileData = null;
     let employeeRecord = null;
@@ -750,7 +750,7 @@ router.post('/truecaller/verify-dropcall', async (req: Request, res: Response, n
       user = await reactivateDeletedAccountOnSignup(user, mode);
     }
 
-    const tokens = await TokenService.generateTokenPair({ userId: user.id, role: user.role });
+    const tokens = await TokenService.generateTokenPair({ userId: user.id, role: user.role }, undefined, { req });
     void FtthService.autoLinkCustomerConnections(user.id, user.phone);
 
     let profileData = null;
@@ -915,7 +915,7 @@ router.post('/fallback/firebase-verify', async (req: Request, res: Response, nex
     }
 
     // 4. Generate Tokens
-    const tokens = await TokenService.generateTokenPair({ userId: user.id, role: user.role });
+    const tokens = await TokenService.generateTokenPair({ userId: user.id, role: user.role }, undefined, { req });
     void FtthService.autoLinkCustomerConnections(user.id, user.phone);
 
     // 5. Get Profile

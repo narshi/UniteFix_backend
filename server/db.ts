@@ -168,6 +168,34 @@ export async function runStartupMigrations(): Promise<void> {
       ADD COLUMN IF NOT EXISTS last_failed_login_at TIMESTAMP;
     `);
 
+    // 6f. Sign-in sessions: one row per app or website login (where, what,
+    // last active, ended). New table plus a nullable link on refresh_tokens:
+    // existing tokens keep working and get a session at their next renewal.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS auth_sessions (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        admin_user_id INTEGER REFERENCES admin_users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        role TEXT,
+        platform TEXT,
+        app_version TEXT,
+        user_agent TEXT,
+        ip TEXT,
+        country TEXT,
+        city TEXT,
+        created_at TIMESTAMP NOT NULL,
+        last_seen_at TIMESTAMP NOT NULL,
+        ended_at TIMESTAMP,
+        ended_reason TEXT,
+        ended_by INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS auth_sessions_user_idx ON auth_sessions (user_id);
+      CREATE INDEX IF NOT EXISTS auth_sessions_admin_idx ON auth_sessions (admin_user_id);
+      ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS session_id INTEGER;
+      CREATE INDEX IF NOT EXISTS refresh_tokens_session_idx ON refresh_tokens (session_id);
+    `);
+
     // 7. employees.negative_balance_flag
     //
     // NOT this feature's column — it was added to shared/schema.ts without a

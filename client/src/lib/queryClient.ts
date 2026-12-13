@@ -49,6 +49,19 @@ function isAdminSessionOver(status: number, url: string, body: string): boolean 
     return SESSION_GONE_403.test(body);
 }
 
+/**
+ * Sign-out button: tell the server to end this sign-in (so the token stops
+ * working at once, and the session list shows "signed out"). Fire-and-forget
+ * with keepalive, so it still goes out when the page reloads straight after.
+ */
+export function notifySignOut(): void {
+    const token = localStorage.getItem("adminToken");
+    if (!token) return;
+    try {
+        fetch("/api/admin/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` }, keepalive: true }).catch(() => {});
+    } catch { /* never block signing out */ }
+}
+
 function endAdminSession(): void {
     localStorage.removeItem("adminToken");
     localStorage.removeItem("adminUser");

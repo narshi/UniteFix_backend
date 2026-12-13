@@ -148,7 +148,7 @@ export function registerHubFieldRoutes(app: Express) {
             if (!emp) throw new HubError('Add yourself to your team first (Team → Add → "This is me").', 'NOT_ON_TEAM', 409);
             const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
             const { TokenService } = await import('../services/token.service');
-            const tokens = await TokenService.generateTokenPair({ userId, role: 'serviceman', phone: u?.phone ?? undefined, username: u?.username ?? undefined }, 'partner-owner-technician-mode');
+            const tokens = await TokenService.generateTokenPair({ userId, role: 'serviceman', phone: u?.phone ?? undefined, username: u?.username ?? undefined }, 'partner-owner-technician-mode', { req });
             await recordAudit({ entityType: 'business_partner', entityId: ctx.businessPartnerId, action: 'hub_owner_technician_mode', changedBy: ctx.adminUserId || null, metadata: { userId, employeeId: emp.id } });
             res.json({
                 success: true, message: 'Technician mode.', isNewUser: false, onboardingCompleted: true, pendingOnboardingSteps: [],

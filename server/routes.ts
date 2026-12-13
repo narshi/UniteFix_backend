@@ -31,6 +31,7 @@ import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import { TokenService } from "./services/token.service";
+import { SessionService, sessionGuard } from "./services/session.service";
 import { configService } from "./services/config.service";
 import logger from "./lib/logger";
 import { recordAudit } from "./lib/audit";
@@ -302,6 +303,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ==================== AUTHENTICATION ROUTES ====================
 
+  // A token whose sign-in session was ended (signed out, ended by staff) is
+  // refused here, before any route; a live one marks its session active.
+  app.use("/api", sessionGuard);
+
   // Apply Admin Authentication Middleware (skipping login/register)
   // This must be registered BEFORE any admin routes
   app.use("/api/admin", (req, res, next) => {
@@ -369,7 +374,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ success: false, message: "Refresh token is required" });
       }
 
-      const tokens = await TokenService.refreshTokens(refreshToken);
+      const tokens = await TokenService.refreshTokens(refreshToken, req);
       if (!tokens) {
         return res.status(401).json({ success: false, message: "Invalid or expired refresh token. Please login again." });
       }
@@ -453,8 +458,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // kind: 'admin' marks a token minted HERE, from an admin_users row.
       // authenticateAdmin requires it: app tokens are signed with the same
       // secret and carry a users.id, which can equal an admin's id.
+      // sid: the sign-in session (where, what, last active), so it can be ended remotely.
+      const sid = await SessionService.start({ adminUserId: admin.id, role: admin.role }, 'web', req);
       const token = jwt.sign(
-        { userId: admin.id, role: admin.role, kind: 'admin' },
+        { userId: admin.id, role: admin.role, kind: 'admin', ...(sid ? { sid } : {}) },
         JWT_SECRET,
         { expiresIn: '8h' }
       );
@@ -535,6 +542,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       next(error);
     }
+  });
+
+  // Website sign-out (staff, Partner Hub, operators): ends this sign-in's
+  // session so the token stops working now, not in 8 hours. Not behind
+  // authenticateAdmin, which refuses Partner Hub and operator tokens. Always
+  // 200: signing out must never fail from the person's side.
+  app.post("/api/admin/auth/logout", async (req, res) => {
+    try {
+      const h = req.headers.authorization;
+      if (h?.startsWith("Bearer ")) {
+        const d: any = jwt.verify(h.slice(7), JWT_SECRET);
+        if (d?.kind === "admin" && Number.isInteger(d.sid)) {
+          const { db } = await import("./db");
+          const { authSessions } = await import("@shared/schema");
+          const { and, eq } = await import("drizzle-orm");
+          const [own] = await db.select({ id: authSessions.id }).from(authSessions)
+            .where(and(eq(authSessions.id, d.sid), eq(authSessions.adminUserId, d.userId))).limit(1);
+          if (own) await SessionService.end([own.id], "signed_out");
+        }
+      }
+    } catch { /* expired or invalid token: nothing to end */ }
+    res.json({ success: true, message: "Signed out" });
   });
 
   // 401 if no/invalid token, 403 if role !== 'super_admin'
