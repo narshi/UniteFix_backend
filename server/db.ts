@@ -1,5 +1,7 @@
 import "dotenv/config";
 import { drizzle } from "drizzle-orm/node-postgres";
+// drizzle 0.45 wraps query errors; hand callers the Postgres error as before (see the file).
+import "./lib/drizzle-errors";
 import pg from "pg";
 import * as schema from "@shared/schema";
 import { runHubMigrations } from "./lib/hub-migrations";
