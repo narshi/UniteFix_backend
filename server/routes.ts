@@ -1597,7 +1597,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
           verification: check.status, nameAtBank: (check as any).nameAtBank ?? null,
         },
       });
-      if (emp.userId) {
+      // A change of account (not the first): alert (push + email) and hold payouts 24 h.
+      const { PayoutGuard } = await import("./services/payout-guard.service");
+      const hold = await PayoutGuard.technicianChanged(id, {
+        kind: 'bank', by: 'staff', byAdminId: admin?.userId ?? null,
+        from: emp.bankAccountNumber ? `${emp.bankAccountNumber}|${emp.bankIfsc ?? ''}` : null, to: `${account}|${ifsc}`,
+      });
+      if (emp.userId && !hold) {
         void NotificationService.sendToUser(emp.userId, 'Payout bank account updated',
           `UniteFix set your payout bank account to the one ending ${account.slice(-4)} (${ifsc}). If you did not ask for this, contact support.`,
           'payout_account_changed', { employeeId: id }).catch(() => {});

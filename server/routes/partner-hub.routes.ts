@@ -446,7 +446,10 @@ export function registerPartnerHubRoutes(app: Express) {
             if (decision === 'approve') {
                 const r = await PartnerBankChangeService.approve(bpId, id, admin.userId, note);
                 await recordAudit({ entityType: 'business_partner', entityId: bpId, action: 'hub_bank_change_approved', changedBy: admin.userId, metadata: { requestId: id, from: r.request.previousLast4, to: r.request.accountNumber.slice(-4), ifsc: r.request.ifsc, note } });
-                return res.json({ success: true, message: `Approved. Payouts now go to the account ending ${r.request.accountNumber.slice(-4)}.`, data: adminView(r.request) });
+                // Replacing an account (there was one before): alert the partner, hold payouts 24 h.
+                const { PayoutGuard } = await import('../services/payout-guard.service');
+                const hold = await PayoutGuard.partnerChanged(bpId, { kind: 'bank', byAdminId: admin.userId, from: r.request.previousLast4, to: r.request.accountNumber });
+                return res.json({ success: true, message: `Approved. Payouts now go to the account ending ${r.request.accountNumber.slice(-4)}${hold ? `, from ${hold.until.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })} (24-hour safety hold)` : ''}.`, data: adminView(r.request) });
             }
             const row = await PartnerBankChangeService.reject(bpId, id, admin.userId, note);
             await recordAudit({ entityType: 'business_partner', entityId: bpId, action: 'hub_bank_change_rejected', changedBy: admin.userId, metadata: { requestId: id, note } });

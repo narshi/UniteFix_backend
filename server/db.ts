@@ -208,6 +208,13 @@ export async function runStartupMigrations(): Promise<void> {
       ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS mfa_at TIMESTAMP;
     `);
 
+    // 6h. When a technician's or partner's payout details last changed:
+    // payouts to the new details wait 24 hours. Nullable: nobody is held.
+    await client.query(`
+      ALTER TABLE employees ADD COLUMN IF NOT EXISTS payout_details_changed_at TIMESTAMP;
+      ALTER TABLE business_partners ADD COLUMN IF NOT EXISTS payout_details_changed_at TIMESTAMP;
+    `);
+
     // 7. employees.negative_balance_flag
     //
     // NOT this feature's column — it was added to shared/schema.ts without a

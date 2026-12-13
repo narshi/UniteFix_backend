@@ -259,6 +259,21 @@ export function registerBusinessPartnerRoutes(app: Express) {
                     changedBy: admin.userId,
                     metadata: { fields: Object.keys(body), payoutChanged },
                 });
+
+                // A changed payout destination (not a first one): alert the partner, hold payouts 24 h.
+                if (payoutChanged) {
+                    const { PayoutGuard } = await import('../services/payout-guard.service');
+                    if (body.bankAccountNumber !== undefined || body.bankIfsc !== undefined) {
+                        await PayoutGuard.partnerChanged(id, {
+                            kind: 'bank', byAdminId: admin.userId,
+                            from: bp.bankAccountNumber ? `${bp.bankAccountNumber}|${bp.bankIfsc ?? ''}` : null,
+                            to: updated.bankAccountNumber ? `${updated.bankAccountNumber}|${updated.bankIfsc ?? ''}` : null,
+                        });
+                    }
+                    if (body.upiId !== undefined) {
+                        await PayoutGuard.partnerChanged(id, { kind: 'upi', byAdminId: admin.userId, from: bp.upiId, to: updated.upiId });
+                    }
+                }
                 res.json({ success: true, data: await view(updated) });
             } catch (error: any) {
                 if (/Unknown vertical/.test(error?.message)) {

@@ -174,6 +174,8 @@ export const employees = pgTable("employees", {
   // unchecked — never assume it means invalid.
   upiVerifiedAt: timestamp("upi_verified_at"),
   upiVerifiedName: text("upi_verified_name"),
+  /** Last change of UPI or bank details (not the first time they were set): payouts wait 24 h after it (PayoutGuard). */
+  payoutDetailsChangedAt: timestamp("payout_details_changed_at"),
   // Verification
   documentVerificationStatus: verificationStatusEnum("document_verification_status").notNull().default('pending'),
   documentVerifiedAt: timestamp("document_verified_at"),
@@ -2662,6 +2664,8 @@ export const businessPartners = pgTable("business_partners", {
   /** Below this nothing is drafted on schedule (a request can still ask for it). */
   payoutMinPaise: integer("payout_min_paise").notNull().default(10000),
   payoutsOnHold: boolean("payouts_on_hold").notNull().default(false),
+  /** Last change of payout bank or UPI details (not the first): payouts wait 24 h after it (PayoutGuard). */
+  payoutDetailsChangedAt: timestamp("payout_details_changed_at"),
   payoutHoldReason: text("payout_hold_reason"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),

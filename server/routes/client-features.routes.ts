@@ -954,10 +954,15 @@ export function registerClientFeatureRoutes(app: Express) {
                 return txn;
             });
 
+            // Payout details changed recently: say when it can be paid (the app shows this message as-is).
+            const { PayoutGuard } = await import('../services/payout-guard.service');
+            const changeHold = await PayoutGuard.technicianHold(provider.id).catch(() => null);
             res.json({
                 success: true,
-                message: `Withdrawal request of ₹${amount} submitted for approval.`,
+                message: `Withdrawal request of ₹${amount} submitted for approval.`
+                    + (changeHold ? ` Your payout details were changed recently, so for your safety it can be paid from ${changeHold.until.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })}.` : ''),
                 data: transaction,
+                payableFrom: changeHold?.until ?? null,
             });
         } catch (error: any) {
             if (error?.insufficientBalance) {

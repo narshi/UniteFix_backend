@@ -1,4 +1,5 @@
 import { requireRecentMfa } from "../services/mfa.service";
+import { PayoutGuard } from "../services/payout-guard.service";
 import type { Express, Request, Response, NextFunction } from "express";
 import multer from "multer";
 import { db } from "../db";
@@ -160,6 +161,8 @@ export function registerAdminWithdrawalRoutes(app: Express) {
                     // not invalid.
                     upiVerifiedAt: employees.upiVerifiedAt,
                     upiVerifiedName: employees.upiVerifiedName,
+                    // So staff see "details changed X hours ago" before paying (24 h hold).
+                    payoutDetailsChangedAt: employees.payoutDetailsChangedAt,
                 },
                 user: {
                     phone: users.phone,
@@ -194,6 +197,9 @@ export function registerAdminWithdrawalRoutes(app: Express) {
             if (existing.status !== 'pending') {
                 return res.status(400).json({ error: `Withdrawal is ${existing.status}, cannot approve.` });
             }
+            // Payout details changed in the last 24 h: wait (account-takeover protection).
+            const changeHold = await PayoutGuard.technicianHold(existing.partnerId);
+            if (changeHold) return res.status(409).json({ error: changeHold.message, message: changeHold.message, code: 'PAYOUT_DETAILS_HELD', payableFrom: changeHold.until });
 
             // Staff choose where it goes (the expert's bank account or UPI ID —
             // by default what they asked for) and, for a bank, IMPS / NEFT / RTGS.
@@ -394,6 +400,8 @@ export function registerAdminWithdrawalRoutes(app: Express) {
                 const [w] = await tx.select().from(withdrawalRequests).where(eq(withdrawalRequests.id, requestId)).limit(1);
                 if (!w) return { status: 404, body: { error: "Withdrawal request not found" } };
                 if (w.status !== 'failed') return { status: 409, body: { error: `Only a failed withdrawal can be retried; this one is ${w.status}.` } };
+                const changeHold = await PayoutGuard.technicianHold(w.partnerId);
+                if (changeHold) return { status: 409, body: { error: changeHold.message, message: changeHold.message, code: 'PAYOUT_DETAILS_HELD' } };
 
                 await tx.execute(sql`SELECT id FROM partner_wallets WHERE partner_id = ${w.partnerId} FOR UPDATE`);
                 const [wallet] = await tx.select().from(partnerWallets).where(eq(partnerWallets.partnerId, w.partnerId)).limit(1);
@@ -470,6 +478,8 @@ export function registerAdminWithdrawalRoutes(app: Express) {
             if (existing.status !== 'pending') {
                 return res.status(400).json({ error: `Withdrawal is ${existing.status}, cannot approve manually.` });
             }
+            const changeHold = await PayoutGuard.technicianHold(existing.partnerId);
+            if (changeHold) return res.status(409).json({ error: changeHold.message, message: changeHold.message, code: 'PAYOUT_DETAILS_HELD', payableFrom: changeHold.until });
 
             const mode = String(req.body?.mode ?? '').trim().toLowerCase() || null;
             if (mode && !['imps', 'neft', 'rtgs', 'upi'].includes(mode)) {

@@ -25,6 +25,7 @@ import { BusinessPartnerService } from './business-partner.service';
 import { cashfreeKeys } from '../lib/cashfree-env';
 import { recordAudit } from '../lib/audit';
 import logger from '../lib/logger';
+import { holdFrom } from './payout-guard.service';
 
 export const PAYOUT_SCHEDULES = ['weekly', 'fortnightly', 'monthly', 'on_request'] as const;
 export type PayoutSchedule = typeof PAYOUT_SCHEDULES[number];
@@ -130,6 +131,10 @@ export class PartnerPayouts {
         const bp = await BusinessPartnerService.byId(bpId);
         if (!bp) throw new HubError('Partner not found', 'NOT_FOUND', 404);
         if (bp.payoutsOnHold && origin !== 'staff') throw new HubError(`Payouts are on hold: ${bp.payoutHoldReason ?? ''}`, 'ON_HOLD', 409);
+        // Payout details changed in the last 24 h: nothing goes out, by any route
+        // (automatic, scheduled, staff, manual). A request stays open for staff.
+        const changeHold = holdFrom((bp as any).payoutDetailsChangedAt);
+        if (changeHold) throw new HubError(changeHold.message, 'PAYOUT_DETAILS_HELD', 409);
         // Reuse a draft that is already there (the schedule drafted it and it waits for approval).
         const [draft] = await db.select().from(settlementRuns).where(and(eq(settlementRuns.businessPartnerId, bpId), eq(settlementRuns.status, 'draft'))).limit(1);
         let run = draft;

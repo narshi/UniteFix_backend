@@ -56,6 +56,8 @@ type Withdrawal = {
     bankIfsc: string | null;
     bankName: string | null;
     upiId: string | null;
+    /** Last change of UPI/bank details: payouts wait 24 h after it. */
+    payoutDetailsChangedAt?: string | null;
   };
   user: {
     phone: string | null;
@@ -442,9 +444,20 @@ export default function WithdrawalsPage() {
                         <Badge variant="outline" className="uppercase border-[rgba(255,255,255,0.1)] text-[hsl(215,20%,70%)] bg-[rgba(255,255,255,0.02)]">{w.request.method}</Badge>
                       </TableCell>
                       <TableCell className="text-xs text-[hsl(215,20%,65%)]">
-                        {w.request.method === 'bank' 
+                        {w.request.method === 'bank'
                           ? `A/C: ${w.employee.bankAccountNumber || 'N/A'}`
                           : `UPI: ${w.employee.upiId || 'N/A'}`}
+                        {(() => {
+                          const at = w.employee.payoutDetailsChangedAt ? new Date(w.employee.payoutDetailsChangedAt).getTime() : 0;
+                          const until = at + 24 * 3_600_000;
+                          if (!at || until <= Date.now()) return null;
+                          const hours = Math.max(0, Math.floor((Date.now() - at) / 3_600_000));
+                          return (
+                            <div className="mt-1 text-[11px] text-[hsl(38,92%,65%)]" title="A changed UPI ID or bank account waits 24 hours before it is paid: if someone took over the account, the real owner has time to report it.">
+                              ⚠ Details changed {hours < 1 ? "under an hour" : `${hours}h`} ago · payable from {new Date(until).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}
+                            </div>
+                          );
+                        })()}
                       </TableCell>
                       <TableCell>
                         <Badge variant={

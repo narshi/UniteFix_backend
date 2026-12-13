@@ -170,6 +170,11 @@ export function registerPartnerProfileRoutes(app: Express) {
         .where(eq(employees.id, employee.id))
         .returning();
 
+      // A CHANGE (not the first UPI ID): tell them, and hold payouts 24 h.
+      const { PayoutGuard } = await import("../services/payout-guard.service");
+      const hold = await PayoutGuard.technicianChanged(employee.id, { kind: 'upi', from: (employee as any).upiId, to: vpa, by: 'self' })
+        .catch((e: any) => { logger.error("[PAYOUT_GUARD] technician UPI change not recorded", { error: e?.message }); return null; });
+
       // 3. Register (or re-register) the Cashfree beneficiary for this UPI id.
       //
       // Cashfree cannot edit a beneficiary, so the service compares what it has
@@ -209,10 +214,12 @@ export function registerPartnerProfileRoutes(app: Express) {
 
       res.json({
         success: true,
-        message: payoutReady ? "UPI ID updated successfully" : "UPI ID saved",
+        message: (payoutReady ? "UPI ID updated successfully" : "UPI ID saved")
+          + (hold ? `. For your safety, your next payout waits ${Math.round((hold.until.getTime() - Date.now()) / 3_600_000)} hours after a change.` : ""),
         // The app shows this instead of implying everything is configured.
         payoutReady,
-        payoutWarning,
+        payoutWarning: hold ? [payoutWarning, `For your safety, payouts to a changed UPI ID wait 24 hours.`].filter(Boolean).join(" ") : payoutWarning,
+        payoutHoldUntil: hold?.until ?? null,
         // Whether the id was actually checked, and against whose name. Null
         // verification is honest: it means nobody confirmed this exists.
         upiVerified: verification.status === 'valid',
