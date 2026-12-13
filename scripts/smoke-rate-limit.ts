@@ -11,6 +11,10 @@ import { bootServer, check, summary, makeSuperAdmin, client, db } from './lib/hu
 import { adminUsers } from '../shared/schema';
 import { inArray } from 'drizzle-orm';
 
+// This box stands in for a Cloudflare edge, so the header is believed as it is in production
+// (directly-connected callers' headers are ignored: smoke:client-ip).
+process.env.CLOUDFLARE_EXTRA_RANGES = '127.0.0.1/32,::1/128';
+
 const stamp = Date.now().toString(36);
 const adminIds: number[] = [];
 

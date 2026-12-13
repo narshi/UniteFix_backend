@@ -11,6 +11,7 @@
  * (hub-store.routes.ts); both sides share MarketplaceService for orders.
  */
 
+import { clientIp } from '../lib/client-ip';
 import type { Express, Request } from 'express';
 import crypto from 'crypto';
 import { z } from 'zod';
@@ -366,7 +367,8 @@ export function registerStoreRoutes(app: Express) {
     app.post('/api/webhooks/india-post', async (req, res) => {
         const given = (req.headers['x-webhook-secret'] as string) || String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '') || (typeof req.query.token === 'string' ? req.query.token : '');
         const ips = (process.env.INDIA_POST_WEBHOOK_IPS || '').split(',').map(s => s.trim()).filter(Boolean);
-        const from = String(req.headers['x-forwarded-for'] ?? req.ip ?? '').split(',')[0].trim().replace(/^::ffff:/, '');
+        // The real caller: the first X-Forwarded-For entry is whatever the sender typed.
+        const from = clientIp(req).replace(/^::ffff:/, '');
         if (!IndiaPost.webhookAuthorised(given) || (ips.length && !ips.includes(from))) {
             logger.warn(`[INDIA-POST] Webhook refused from ${from}`);
             return res.status(401).json({ success: false, message: 'Not authorised' });

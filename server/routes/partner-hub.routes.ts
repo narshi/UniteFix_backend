@@ -6,6 +6,7 @@
  *   Staff       /api/admin/hub/*  (authenticateAdmin; 'partners' capability via the /api/admin guard)
  */
 
+import { clientIp } from '../lib/client-ip';
 import { isPhoto, UploadRejected } from '../lib/upload-types';
 import type { Express, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
@@ -72,7 +73,8 @@ const docUpload = multer({
     },
 });
 
-const ip = (req: Request) => (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || null;
+// The real caller (Cloudflare's header only when it truly came through Cloudflare): typed X-Forwarded-For can't fake it.
+const ip = (req: Request) => clientIp(req);
 
 export function registerPartnerHubRoutes(app: Express) {
 

@@ -132,7 +132,7 @@ import { calculateHaversineDistance as calculateDistance } from "./lib/geo";
 // Import canonical auth middleware (single source of truth)
 import { authenticateToken, authenticateAdmin as _authenticateAdmin, authenticatePartner, authenticateAny, requireSuperAdmin, requireCapability, requireCompleteProfile } from "./middleware/auth.middleware";
 import { adminCapabilityGuard } from "./middleware/capability-map";
-import { uploadErrorMessage } from "./lib/upload-types";
+import { clientErrorFor, badValueKind } from "./lib/client-errors";
 import { redactEmployee, capsOf } from "./lib/employee-privacy";
 import { supportWhatsAppLink } from "./lib/business-identity";
 /** True on Render. Guards the development-only payment bypass below. */
@@ -145,9 +145,13 @@ interface AuthenticatedRequest extends Request {
 
 // Global error handler middleware
 function errorHandler(err: Error, req: Request, res: Response, next: NextFunction) {
-  // A refused upload (wrong type, too large) is the uploader's to fix: 400 with the reason.
-  const uploadMsg = uploadErrorMessage(err);
-  if (uploadMsg) return res.status(400).json({ success: false, code: (err as any).code ?? 'UPLOAD_REJECTED', message: uploadMsg });
+  // The caller's to fix (a refused upload, malformed JSON, a body too large, a
+  // value Postgres can't take such as letters for an id): 4xx with the reason.
+  const clientErr = clientErrorFor(err);
+  if (clientErr) {
+    logger.warn('Request refused', { path: req.path, code: clientErr.code, kind: badValueKind(err) });
+    return res.status(clientErr.status).json({ success: false, code: clientErr.code, message: clientErr.message });
+  }
 
   logger.error('Route error', { message: err.message, name: err.name });
 

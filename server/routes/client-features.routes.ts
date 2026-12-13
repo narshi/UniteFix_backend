@@ -766,9 +766,14 @@ export function registerClientFeatureRoutes(app: Express) {
     app.post("/api/partner/wallet/withdraw", authenticateServiceman, async (req: Request, res, next) => {
         try {
             const userId = (req as any).user!.userId;
-            const { amount, method } = req.body; // method: 'bank' or 'upi'
+            const { method } = req.body; // method: 'bank' or 'upi'
+            // A plain rupee amount, at most 2 decimals. "600" (older app builds) is fine;
+            // text, objects, NaN or fractions of a paisa are refused here rather than
+            // crashing further down (found in the end-to-end negative pass: "abc" → 500).
+            const raw = req.body?.amount;
+            const amount = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d+(\.\d{1,2})?$/.test(raw.trim()) ? Number(raw) : NaN;
 
-            if (!amount || amount <= 0) {
+            if (!Number.isFinite(amount) || amount <= 0 || Math.round(amount * 100) !== amount * 100) {
                 return res.status(400).json({ success: false, message: "Valid amount required" });
             }
 
