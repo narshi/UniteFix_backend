@@ -41,7 +41,7 @@ export function uploadErrorMessage(err: any): string | null {
     if (err instanceof UploadRejected) return err.message;
     if (err instanceof multer.MulterError) {
         switch (err.code) {
-            case 'LIMIT_FILE_SIZE': return 'That file is too large. Choose a smaller one (or a lower-resolution photo).';
+            case 'LIMIT_FILE_SIZE': return 'That file is too large. Choose a smaller file.';
             case 'LIMIT_FILE_COUNT': return 'Too many files at once.';
             case 'LIMIT_UNEXPECTED_FILE': return `Unexpected file${err.field ? ` in "${err.field}"` : ''}.`;
             default: return `The upload was refused: ${err.message}.`;

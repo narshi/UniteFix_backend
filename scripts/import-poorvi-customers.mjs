@@ -13,7 +13,20 @@
  */
 
 import pg from 'pg';
-import XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
+// Same rows as xlsx's sheet_to_json gave: first row = headers, blanks left out.
+const cellValue = (v) => v == null ? undefined : v instanceof Date || typeof v !== 'object' ? (typeof v === 'string' && !v.trim() ? undefined : v)
+    : Array.isArray(v.richText) ? v.richText.map(t => t.text).join('') : 'result' in v ? cellValue(v.result) : 'text' in v ? cellValue(v.text) : undefined;
+function rowsOf(ws) {
+    const head = {}, out = [];
+    ws.eachRow((row, n) => {
+        if (n === 1) { row.eachCell((c, col) => { const h = cellValue(c.value); if (h != null) head[col] = String(h).trim(); }); return; }
+        const rec = {}; let any = false;
+        row.eachCell((c, col) => { const val = cellValue(c.value); if (head[col] && val !== undefined) { rec[head[col]] = val; any = true; } });
+        if (any) out.push(rec);
+    });
+    return out;
+}
 import path from 'path';
 import dotenv from 'dotenv';
 dotenv.config();
@@ -34,9 +47,10 @@ const pool = new Pool({
 async function main() {
     const filePath = path.resolve('Kumar Hegde User List.xlsx');
     console.log(`[IMPORT] Reading excel file: ${filePath}`);
-    const wb = XLSX.readFile(filePath);
-    const sheetName = wb.SheetNames[0];
-    const rawRows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName]);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.readFile(filePath);
+    const sheetName = wb.worksheets[0].name;
+    const rawRows = rowsOf(wb.worksheets[0]);
     console.log(`[IMPORT] Found ${rawRows.length} rows in sheet "${sheetName}".`);
 
     const client = await pool.connect();

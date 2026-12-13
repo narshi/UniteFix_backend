@@ -3,7 +3,9 @@ import { Router } from "express";
 import { storage } from "../storage";
 import { insertProductSchema } from "@shared/schema";
 import multer from "multer";
-import * as xlsx from "xlsx";
+import ExcelJS from "exceljs";
+import { rowsOf, addSheet, parseCsv, XLSX_MIME, type SheetRow } from "@shared/spreadsheet";
+import { UploadRejected } from "../lib/upload-types";
 import { z } from "zod";
 import * as catalogService from "../services/product-catalog.service";
 
@@ -46,7 +48,33 @@ function storeFieldProblem(p: any, current: any = {}): string | null {
 }
 
 // Configure multer for memory storage
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+
+/**
+ * An uploaded spreadsheet: .xlsx (read with exceljs) or .csv. The old binary
+ * .xls isn't read any more: Excel saves .xlsx by default.
+ */
+async function readSheets(file: { buffer: Buffer; originalname?: string; mimetype?: string }): Promise<{ names: string[]; rows: (name?: string) => SheetRow[] }> {
+    const isCsv = /\.csv$/i.test(file.originalname ?? '') || file.mimetype === 'text/csv';
+    if (isCsv) {
+        const rows = parseCsv(file.buffer.toString('utf8'));
+        return { names: ['Sheet1'], rows: () => rows };
+    }
+    const wb = new ExcelJS.Workbook();
+    try { await wb.xlsx.load(file.buffer as any); }
+    catch { throw new UploadRejected('Upload an .xlsx or .csv file. (An old .xls? In Excel: File → Save As → Excel Workbook .xlsx.)'); }
+    const names = wb.worksheets.map(w => w.name);
+    return { names, rows: (name?: string) => rowsOf(name ? wb.getWorksheet(name) : wb.worksheets[0]) };
+}
+
+async function sendWorkbook(res: any, filename: string, sheets: Array<[string, SheetRow[]]>) {
+    const wb = new ExcelJS.Workbook();
+    for (const [name, rows] of sheets) addSheet(wb, name, rows);
+    const buffer = Buffer.from(await wb.xlsx.writeBuffer());
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.type(XLSX_MIME);
+    res.send(buffer);
+}
 
 // ==================== LEGACY ENDPOINTS (preserved for admin dashboard compat) ====================
 
@@ -331,8 +359,8 @@ inventoryRouter.get("/low-stock", async (req, res, next) => {
 // ==================== TEMPLATE & BULK IMPORT ====================
 
 // GET template — new 3-sheet format for catalog import
-inventoryRouter.get("/template", (req, res) => {
-    const wb = xlsx.utils.book_new();
+inventoryRouter.get("/template", async (req, res, next) => {
+  try {
 
     // Sheet 1: Products
     const productsTemplate = [
@@ -409,32 +437,20 @@ inventoryRouter.get("/template", (req, res) => {
         },
     ];
 
-    xlsx.utils.book_append_sheet(wb, xlsx.utils.json_to_sheet(productsTemplate), "Products");
-    xlsx.utils.book_append_sheet(wb, xlsx.utils.json_to_sheet(variantsTemplate), "Variants");
-    xlsx.utils.book_append_sheet(wb, xlsx.utils.json_to_sheet(imagesTemplate), "Images");
-
-    const buffer = xlsx.write(wb, { type: "buffer", bookType: "xlsx" });
-
-    res.setHeader("Content-Disposition", 'attachment; filename="product_catalog_template.xlsx"');
-    res.type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    res.send(buffer);
+    await sendWorkbook(res, "product_catalog_template.xlsx", [["Products", productsTemplate], ["Variants", variantsTemplate], ["Images", imagesTemplate]]);
+  } catch (error) { next(error); }
 });
 
 // GET stock update template
-inventoryRouter.get("/stock-template", (req, res) => {
+inventoryRouter.get("/stock-template", async (req, res, next) => {
+  try {
     const template = [
         { sku: "DELL-INS15-8G-256S", add_quantity: 12 },
         { sku: "HIK-2CE1AD-2MP", add_quantity: 10 },
     ];
 
-    const ws = xlsx.utils.json_to_sheet(template);
-    const wb = xlsx.utils.book_new();
-    xlsx.utils.book_append_sheet(wb, ws, "Stock Update");
-    const buffer = xlsx.write(wb, { type: "buffer", bookType: "xlsx" });
-
-    res.setHeader("Content-Disposition", 'attachment; filename="stock_update_template.xlsx"');
-    res.type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    res.send(buffer);
+    await sendWorkbook(res, "stock_update_template.xlsx", [["Stock Update", template]]);
+  } catch (error) { next(error); }
 });
 
 // POST Export Selected Products
@@ -457,14 +473,7 @@ inventoryRouter.post("/export", async (req, res, next) => {
             "Images": Array.isArray(p.images) ? p.images.join(", ") : p.images
         }));
 
-        const ws = xlsx.utils.json_to_sheet(data);
-        const wb = xlsx.utils.book_new();
-        xlsx.utils.book_append_sheet(wb, ws, "Inventory");
-        const buffer = xlsx.write(wb, { type: "buffer", bookType: "xlsx" });
-
-        res.setHeader("Content-Disposition", 'attachment; filename="inventory_export.xlsx"');
-        res.type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        res.send(buffer);
+        await sendWorkbook(res, "inventory_export.xlsx", [["Inventory", data]]);
     } catch (error) {
         next(error);
     }
@@ -478,16 +487,14 @@ inventoryRouter.post("/import", upload.single("file"), async (req, res, next) =>
             return res.status(400).json({ success: false, message: "No file uploaded" });
         }
 
-        const workbook = xlsx.read(file.buffer, { type: "buffer" });
+        const workbook = await readSheets(file);
 
         // Check if this is the new 3-sheet format or legacy single-sheet
-        if (workbook.SheetNames.includes("Products") && workbook.SheetNames.includes("Variants")) {
+        if (workbook.names.includes("Products") && workbook.names.includes("Variants")) {
             // New catalog import
-            const productRows = xlsx.utils.sheet_to_json(workbook.Sheets["Products"]) as any[];
-            const variantRows = xlsx.utils.sheet_to_json(workbook.Sheets["Variants"]) as any[];
-            const imageRows = workbook.Sheets["Images"]
-                ? xlsx.utils.sheet_to_json(workbook.Sheets["Images"]) as any[]
-                : [];
+            const productRows = workbook.rows("Products") as any[];
+            const variantRows = workbook.rows("Variants") as any[];
+            const imageRows = workbook.names.includes("Images") ? workbook.rows("Images") as any[] : [];
 
             const result = await catalogService.bulkImportProducts(productRows, variantRows, imageRows);
 
@@ -498,8 +505,7 @@ inventoryRouter.post("/import", upload.single("file"), async (req, res, next) =>
             });
         } else {
             // Legacy single-sheet import (backward compat)
-            const sheet = workbook.Sheets[workbook.SheetNames[0]];
-            const data = xlsx.utils.sheet_to_json(sheet);
+            const data = workbook.rows();
 
             const results = {
                 success: 0,
@@ -551,9 +557,7 @@ inventoryRouter.post("/stock-update", upload.single("file"), async (req, res, ne
             return res.status(400).json({ success: false, message: "No file uploaded" });
         }
 
-        const workbook = xlsx.read(file.buffer, { type: "buffer" });
-        const sheet = workbook.Sheets[workbook.SheetNames[0]];
-        const data = xlsx.utils.sheet_to_json(sheet) as any[];
+        const data = (await readSheets(file)).rows() as any[];
 
         const updates = data.map(row => ({
             sku: String(row.sku),

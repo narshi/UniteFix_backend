@@ -2,14 +2,14 @@
  * Universal Dynamic Excel/CSV Customer Roster Importer
  *
  * Supports arbitrary spreadsheet templates from any ISP / broadband billing software:
- * 1. Upload .xlsx, .xls, .csv
+ * 1. Upload .xlsx or .csv
  * 2. Smart auto-detection of column headers (Fuzzy matching)
  * 3. Interactive column mapper with live 3-row data preview
  * 4. Validation & atomic bulk import with auto-linking to registered UniteFix users
  */
 
 import React, { useState, useMemo } from "react";
-import * as XLSX from "xlsx";
+import { rowsOf, parseCsv } from "@shared/spreadsheet";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
@@ -148,15 +148,21 @@ export function BulkCustomerImporter({
     if (!file) return;
 
     setFileName(file.name);
-    const reader = new FileReader();
 
-    reader.onload = (evt) => {
+    (async () => {
       try {
-        const bstr = evt.target?.result;
-        const wb = XLSX.read(bstr, { type: "binary", cellDates: true });
-        const sheetName = wb.SheetNames[0];
-        const ws = wb.Sheets[sheetName];
-        const data = XLSX.utils.sheet_to_json<Record<string, any>>(ws);
+        let data: Record<string, any>[];
+        if (/\.csv$/i.test(file.name) || file.type === "text/csv") {
+          data = parseCsv(await file.text());
+        } else if (/\.xls$/i.test(file.name)) {
+          throw new Error("old .xls files aren't supported. In Excel: File → Save As → Excel Workbook (.xlsx), or CSV.");
+        } else {
+          // exceljs is large: loaded only when someone imports a sheet.
+          const ExcelJS = (await import("exceljs")).default;
+          const wb = new ExcelJS.Workbook();
+          await wb.xlsx.load(await file.arrayBuffer());
+          data = rowsOf(wb.worksheets[0]) as Record<string, any>[];
+        }
 
         if (data.length === 0) {
           toast({
@@ -179,9 +185,7 @@ export function BulkCustomerImporter({
           variant: "destructive",
         });
       }
-    };
-
-    reader.readAsBinaryString(file);
+    })();
   };
 
   // Check if required fields are mapped
@@ -257,7 +261,7 @@ export function BulkCustomerImporter({
             {operatorName && <span className="text-sm font-normal text-[hsl(215,20%,65%)]">({operatorName})</span>}
           </DialogTitle>
           <DialogDescription className="text-sm text-[hsl(215,20%,65%)]">
-            Upload any Excel (.xlsx, .xls) or CSV file. Match your sheet's column names to UniteFix fields.
+            Upload an Excel (.xlsx) or CSV file. Match your sheet's column names to UniteFix fields.
           </DialogDescription>
         </DialogHeader>
 
@@ -267,7 +271,7 @@ export function BulkCustomerImporter({
             <label className="border-2 border-dashed border-[rgba(255,255,255,0.18)] hover:border-indigo-400/60 rounded-2xl p-8 flex flex-col items-center justify-center cursor-pointer transition-colors bg-[rgba(255,255,255,0.02)] group">
               <input
                 type="file"
-                accept=".xlsx,.xls,.csv"
+                accept=".xlsx,.csv"
                 className="hidden"
                 onChange={handleFileUpload}
               />
@@ -275,7 +279,7 @@ export function BulkCustomerImporter({
                 <Upload className="w-7 h-7" />
               </div>
               <p className="text-base font-semibold text-white">Click or drag & drop spreadsheet</p>
-              <p className="text-xs text-[hsl(215,20%,60%)] mt-1">Supports .xlsx, .xls, and .csv files</p>
+              <p className="text-xs text-[hsl(215,20%,60%)] mt-1">Supports .xlsx and .csv files</p>
             </label>
 
             <div className="bg-[rgba(255,255,255,0.04)] rounded-xl p-4 border border-[rgba(255,255,255,0.08)]">
