@@ -420,15 +420,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // An archived account must not be able to sign in. Checked alongside
       // isActive rather than after it, so an archived-but-still-active row (a
       // hand-edited one) is refused too.
+      const { LoginGuard, spendPasswordCheckTime } = await import("./services/login-guard.service");
+      const { clientIp } = await import("./lib/client-ip");
       if (!admin || !admin.isActive || (admin as any).deletedAt) {
+        // As slow as a real check, so the answer doesn't reveal which usernames exist.
+        await spendPasswordCheckTime(password);
         return res.status(401).json({ success: false, message: "Invalid admin credentials" });
+      }
+
+      // Lock-out: every 5th wrong password in a row pauses this login (15 min, doubling, max 24 h).
+      const attempt = await LoginGuard.begin(admin.id);
+      if (!attempt.ok) {
+        const mins = LoginGuard.minutesLeft(attempt.lockedUntil);
+        return res.status(429).json({
+          success: false, code: "LOGIN_LOCKED", retryAfterMinutes: mins,
+          message: `Too many wrong passwords. This login is paused for ${mins} minute${mins === 1 ? "" : "s"}. Ask your administrator if you need it sooner.`,
+        });
       }
 
       const validPassword = await bcrypt.compare(password, admin.password);
       if (!validPassword) {
+        await LoginGuard.failed({ id: admin.id, username: admin.username ?? null, role: admin.role ?? null }, attempt, clientIp(req));
         return res.status(401).json({ success: false, message: "Invalid admin credentials" });
       }
 
+      await LoginGuard.succeeded(admin.id);
       await storage.updateAdminUser(admin.id, { lastLogin: new Date() });
       // A well-known password (the old seed default and its cousins) gets a
       // prompt to change it straight after sign-in.

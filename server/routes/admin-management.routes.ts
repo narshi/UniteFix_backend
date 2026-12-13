@@ -362,6 +362,8 @@ export function registerAdminManagementRoutes(app: Express) {
                     isActive: adminUsers.isActive,
                     deletedAt: adminUsers.deletedAt,
                     lastLogin: adminUsers.lastLogin,
+                    lockedUntil: adminUsers.lockedUntil,
+                    failedLoginCount: adminUsers.failedLoginCount,
                     createdAt: adminUsers.createdAt,
                     operatorId: ftthOperators.id,
                     operatorCompany: ftthOperators.companyName,

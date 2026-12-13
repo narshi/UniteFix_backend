@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
 
 interface AdminLoginProps {
   onLoginSuccess?: () => void;
@@ -49,7 +49,7 @@ export default function AdminLogin({ onLoginSuccess }: AdminLoginProps) {
     onError: (error: Error) => {
       toast({
         title: "Login failed",
-        description: error.message,
+        description: apiErrorMessage(error, "Could not sign in."),
         variant: "destructive",
       });
     },

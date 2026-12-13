@@ -1190,6 +1190,10 @@ export const adminUsers = pgTable("admin_users", {
   /** Signed in with a password someone else set (a temporary one): must choose their own first. Partner Hub logins. */
   mustChangePassword: boolean("must_change_password").notNull().default(false),
   passwordChangedAt: timestamp("password_changed_at"),
+  /** Wrong passwords since the last good sign-in; every 5th locks the login (LoginGuard). */
+  failedLoginCount: integer("failed_login_count").notNull().default(0),
+  lockedUntil: timestamp("locked_until"),
+  lastFailedLoginAt: timestamp("last_failed_login_at"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

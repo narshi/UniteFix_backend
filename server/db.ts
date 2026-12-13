@@ -158,6 +158,16 @@ export async function runStartupMigrations(): Promise<void> {
       );
     `);
 
+    // 6e. Login lock-out for staff, Partner Hub and operator logins (one
+    // admin_users login route). Counts wrong passwords and holds the lock time.
+    // Additive, with defaults: every existing account starts unlocked at zero.
+    await client.query(`
+      ALTER TABLE admin_users
+      ADD COLUMN IF NOT EXISTS failed_login_count INTEGER NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP,
+      ADD COLUMN IF NOT EXISTS last_failed_login_at TIMESTAMP;
+    `);
+
     // 7. employees.negative_balance_flag
     //
     // NOT this feature's column — it was added to shared/schema.ts without a

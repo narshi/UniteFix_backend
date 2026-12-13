@@ -55,6 +55,8 @@ interface AccountRow {
   roleScope: "staff" | "operator" | null;
   isActive: boolean; deletedAt: string | null;
   lastLogin: string | null; createdAt: string;
+  /** Set while the login is paused after repeated wrong passwords. */
+  lockedUntil?: string | null; failedLoginCount?: number;
   operatorId: number | null; operatorCompany: string | null; operatorStatus: string | null;
 }
 
@@ -169,6 +171,12 @@ export default function AdminsPage() {
       apiRequest("PATCH", `/api/admin/admins/${vars.id}/status`, { isActive: vars.isActive }),
     onSuccess: (r: any) => { refresh(); toast({ title: "Updated", description: r?.message }); },
     onError: (e: Error) => toast({ title: "Could not update", description: e.message, variant: "destructive" }),
+  });
+
+  const unlockLogin = useMutation({
+    mutationFn: async (id: number) => apiRequest("POST", `/api/admin/admins/${id}/unlock`, {}),
+    onSuccess: (r: any) => { refresh(); toast({ title: "Unlocked", description: r?.message }); },
+    onError: (e: Error) => toast({ title: "Could not unlock", description: e.message, variant: "destructive" }),
   });
 
   const resetPassword = useMutation({
@@ -335,6 +343,20 @@ export default function AdminsPage() {
                             <Badge className="bg-[hsla(347,77%,50%,0.15)] text-[hsl(347,77%,65%)] border-[hsla(347,77%,50%,0.3)]">
                               disabled
                             </Badge>
+                          )}
+                          {!archived && row.lockedUntil && new Date(row.lockedUntil).getTime() > Date.now() && (
+                            <>
+                              <Badge
+                                title={`${row.failedLoginCount ?? 0} wrong passwords in a row`}
+                                className="bg-[hsla(38,92%,50%,0.15)] text-[hsl(38,92%,65%)] border-[hsla(38,92%,50%,0.3)]"
+                              >
+                                locked until {format(new Date(row.lockedUntil), "h:mm a")}
+                              </Badge>
+                              <Button size="sm" variant="outline" className="h-6 px-2 text-xs"
+                                disabled={unlockLogin.isPending} onClick={() => unlockLogin.mutate(row.id)}>
+                                Unlock
+                              </Button>
+                            </>
                           )}
                         </div>
                         <p className="text-xs text-[hsl(215,20%,55%)] mt-0.5">
