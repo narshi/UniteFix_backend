@@ -63,6 +63,8 @@ type Withdrawal = {
     phone: string | null;
     email: string | null;
   };
+  /** Large pending payout: two staff members needed (one approves, another pays). */
+  twoPerson?: { needed: boolean; reason?: string; firstApprovedBy?: string | null } | null;
 };
 
 type ManualMode = 'imps' | 'neft' | 'rtgs' | 'upi';
@@ -283,6 +285,17 @@ export default function WithdrawalsPage() {
     },
   });
 
+  // Two-person rule: a large payout is approved (1 of 2) by one staff member,
+  // then paid by a different one.
+  const firstApprovalMutation = useMutation({
+    mutationFn: async (id: number) => apiRequest("POST", `/api/admin/withdrawals/${id}/first-approval`),
+    onSuccess: (r: any) => {
+      toast({ title: "Approved (1 of 2)", description: r?.message ?? "A different staff member now makes the payment." });
+      refreshList();
+    },
+    onError: (error: any) => toast({ title: "Not approved", description: apiErrorMessage(error), variant: "destructive" }),
+  });
+
   const rejectMutation = useMutation({
     mutationFn: async (id: number) => {
       // apiRequest resolves to the parsed body already; a non-2xx throws.
@@ -480,7 +493,35 @@ export default function WithdrawalsPage() {
                         )}
                       </TableCell>
                       <TableCell className="text-right space-x-2">
-                        {w.request.status === 'pending' && (
+                        {w.request.status === 'pending' && w.twoPerson?.needed && (
+                          <div className="mb-1 text-[11px] text-right text-[hsl(38,92%,65%)]" title={`Two staff members are needed: ${w.twoPerson.reason}.`}>
+                            {w.twoPerson.firstApprovedBy
+                              ? `✓ Approved by ${w.twoPerson.firstApprovedBy} · a different staff member pays`
+                              : `Needs two staff: ${w.twoPerson.reason}`}
+                          </div>
+                        )}
+                        {w.request.status === 'pending' && w.twoPerson?.needed && !w.twoPerson.firstApprovedBy && (
+                          <div className="flex flex-wrap justify-end gap-2">
+                            <Button
+                              size="sm"
+                              className="bg-[hsl(38,92%,45%)] hover:bg-[hsl(38,92%,40%)] text-white"
+                              disabled={firstApprovalMutation.isPending}
+                              onClick={() => firstApprovalMutation.mutate(w.request.id)}
+                              title="You've checked this payout. A different staff member then pays it. Don't transfer any money yourself."
+                            >
+                              Approve (1 of 2)
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="text-[hsl(347,77%,60%)] hover:bg-[hsla(347,77%,50%,0.1)] border-[hsla(347,77%,50%,0.3)] bg-[hsla(347,77%,50%,0.05)] transition-colors"
+                              onClick={() => setActionDialog({ isOpen: true, type: 'reject', request: w })}
+                            >
+                              Reject
+                            </Button>
+                          </div>
+                        )}
+                        {w.request.status === 'pending' && !(w.twoPerson?.needed && !w.twoPerson.firstApprovedBy) && (
                           <div className="flex flex-wrap justify-end gap-2">
                             <Button
                               size="sm"

@@ -13,7 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
 
-type Item = { kind: "request" | "draft"; id: number; businessPartnerId: number; partner: string; code: string; owed: number | null; note: string | null; at: string; origin?: string };
+type Item = { kind: "request" | "draft"; id: number; businessPartnerId: number; partner: string; code: string; owed: number | null; note: string | null; at: string; origin?: string; twoPerson?: { needed: boolean; reason?: string; firstApprovedBy?: string | null } | null };
 
 export default function PayoutQueue() {
     const { toast } = useToast();
@@ -25,6 +25,12 @@ export default function PayoutQueue() {
         mutationFn: async (bpId: number) => apiRequest("POST", `/api/admin/hub/partners/${bpId}/payouts/pay-now`, { method: "cashfree" }),
         onSuccess: (r: any) => { toast({ title: r?.message ?? "Paid" }); refresh(); },
         onError: (e) => toast({ title: "Not paid", description: apiErrorMessage(e), variant: "destructive" }),
+    });
+    // Two-person rule: a large payout is approved (1 of 2) by one staff member, paid by another.
+    const approveFirst = useMutation({
+        mutationFn: async (bpId: number) => apiRequest("POST", `/api/admin/hub/partners/${bpId}/payouts/first-approval`),
+        onSuccess: (r: any) => { toast({ title: "Approved (1 of 2)", description: r?.message }); refresh(); },
+        onError: (e) => toast({ title: "Not approved", description: apiErrorMessage(e), variant: "destructive" }),
     });
     const decline = useMutation({
         mutationFn: async () => apiRequest("POST", `/api/admin/hub/payouts/requests/${declining!.id}/decline`, { note: declining!.note }),
@@ -42,7 +48,14 @@ export default function PayoutQueue() {
                         <span className="font-medium">{i.partner}</span><span className="font-mono text-xs text-muted-foreground">{i.code}</span>
                         {i.note && <span className="text-xs text-muted-foreground">"{i.note}"</span>}
                         <span className="ml-auto font-semibold">₹{(i.owed ?? 0).toLocaleString("en-IN")}</span>
-                        <Button size="sm" disabled={pay.isPending} onClick={() => pay.mutate(i.businessPartnerId)}>Pay through Cashfree</Button>
+                        {i.twoPerson?.needed && (
+                            <span className="w-full text-right text-xs text-amber-700" title={`Two staff members are needed: ${i.twoPerson.reason}.`}>
+                                {i.twoPerson.firstApprovedBy ? `✓ Approved by ${i.twoPerson.firstApprovedBy} · a different staff member pays` : `Needs two staff: ${i.twoPerson.reason}`}
+                            </span>
+                        )}
+                        {i.twoPerson?.needed && !i.twoPerson.firstApprovedBy
+                            ? <Button size="sm" disabled={approveFirst.isPending} onClick={() => approveFirst.mutate(i.businessPartnerId)}>Approve (1 of 2)</Button>
+                            : <Button size="sm" disabled={pay.isPending} onClick={() => pay.mutate(i.businessPartnerId)}>Pay through Cashfree</Button>}
                         {i.kind === "request" && <Button size="sm" variant="ghost" onClick={() => setDeclining({ id: i.id, note: "" })}>Decline</Button>}
                         {declining?.id === i.id && i.kind === "request" && (
                             <div className="flex w-full gap-2">

@@ -1,5 +1,6 @@
 import { requireRecentMfa } from "../services/mfa.service";
 import { PayoutGuard } from "../services/payout-guard.service";
+import { SecondApproval, ApprovalError } from "../services/second-approval.service";
 import type { Express, Request, Response, NextFunction } from "express";
 import multer from "multer";
 import { db } from "../db";
@@ -28,6 +29,19 @@ const proofUpload = multer({
         }
     },
 });
+
+/**
+ * Two-person rule (SecondApproval): answers 409 TWO_APPROVALS_NEEDED /
+ * SAME_APPROVER and returns null when this staff member may not pay it.
+ */
+async function twoPersonGuard(res: Response, w: { id: number; amount: any }, adminId: number | null, consume: boolean) {
+    try {
+        return await SecondApproval.authorize('withdrawal', w.id, Math.round(parseFloat(w.amount) * 100), adminId, { consume });
+    } catch (e) {
+        if (e instanceof ApprovalError) { res.status(e.status).json({ error: e.message, message: e.message, code: e.code, ...e.extra }); return null; }
+        throw e;
+    }
+}
 
 export function registerAdminWithdrawalRoutes(app: Express) {
     
@@ -177,9 +191,33 @@ export function registerAdminWithdrawalRoutes(app: Express) {
             .limit(params.limit)
             .offset(params.offset);
 
-            res.json({ success: true, data: results, pagination: paginationMeta(params, Number(total)) });
+            // Large pending payouts: does it need two staff, and who approved first.
+            const data = await Promise.all(results.map(async (r: any) => r.request?.status === 'pending'
+                ? { ...r, twoPerson: await SecondApproval.state('withdrawal', r.request.id, Math.round(parseFloat(r.request.amount) * 100)).catch(() => null) }
+                : r));
+            res.json({ success: true, data, pagination: paginationMeta(params, Number(total)) });
         } catch (error) {
             next(error);
+        }
+    });
+
+    /**
+     * POST /api/admin/withdrawals/:id/first-approval
+     * Large payout (two-person rule): "I've checked this one" (1 of 2). A
+     * different staff member then pays it (Cashfree or manual).
+     */
+    app.post("/api/admin/withdrawals/:id/first-approval", authenticateAdmin, requireRecentMfa, async (req: Request, res: Response, next: NextFunction) => {
+        try {
+            const requestId = parseInt(req.params.id);
+            if (isNaN(requestId)) return res.status(400).json({ error: "Invalid ID" });
+            const [w] = await db.select().from(withdrawalRequests).where(eq(withdrawalRequests.id, requestId)).limit(1);
+            if (!w) return res.status(404).json({ error: "Withdrawal request not found" });
+            if (w.status !== 'pending') return res.status(409).json({ error: `Withdrawal is ${w.status}; nothing to approve.` });
+            const r = await SecondApproval.approveFirst('withdrawal', w.id, Math.round(parseFloat(w.amount as any) * 100), (req as any).admin.userId);
+            res.json({ success: true, message: r.message, data: r });
+        } catch (e) {
+            if (e instanceof ApprovalError) return res.status(e.status).json({ error: e.message, message: e.message, code: e.code });
+            next(e);
         }
     });
 
@@ -200,6 +238,8 @@ export function registerAdminWithdrawalRoutes(app: Express) {
             // Payout details changed in the last 24 h: wait (account-takeover protection).
             const changeHold = await PayoutGuard.technicianHold(existing.partnerId);
             if (changeHold) return res.status(409).json({ error: changeHold.message, message: changeHold.message, code: 'PAYOUT_DETAILS_HELD', payableFrom: changeHold.until });
+            // Large payout: a different staff member must have approved it first.
+            if (!(await twoPersonGuard(res, existing, (req as any).admin?.userId ?? null, false))) return;
 
             // Staff choose where it goes (the expert's bank account or UPI ID —
             // by default what they asked for) and, for a bank, IMPS / NEFT / RTGS.
@@ -221,6 +261,8 @@ export function registerAdminWithdrawalRoutes(app: Express) {
             //
             // Claiming before the payout (rather than locking across it) means the
             // network call happens outside any held lock.
+            const twoPerson = await twoPersonGuard(res, existing, (req as any).admin?.userId ?? null, true);
+            if (!twoPerson) return;
             const [withdrawal] = await db.update(withdrawalRequests)
                 .set({ status: 'processing', updatedAt: new Date() })
                 .where(and(
@@ -230,6 +272,7 @@ export function registerAdminWithdrawalRoutes(app: Express) {
                 .returning();
 
             if (!withdrawal) {
+                await SecondApproval.release((twoPerson as any).approvalId);
                 logger.warn(`[WITHDRAWAL] Concurrent approval blocked for request ${requestId}`);
                 return res.status(409).json({
                     error: "This withdrawal is already being processed. Refresh to see its current status.",
@@ -242,6 +285,7 @@ export function registerAdminWithdrawalRoutes(app: Express) {
                 await db.update(withdrawalRequests)
                     .set({ status: 'pending', updatedAt: new Date() })
                     .where(eq(withdrawalRequests.id, requestId));
+                await SecondApproval.release((twoPerson as any).approvalId);
                 return res.status(404).json({ error: "Employee not found" });
             }
 
@@ -256,6 +300,7 @@ export function registerAdminWithdrawalRoutes(app: Express) {
                 await db.update(withdrawalRequests)
                     .set({ status: 'pending', updatedAt: new Date() })
                     .where(eq(withdrawalRequests.id, requestId));
+                await SecondApproval.release((twoPerson as any).approvalId);
                 return res.status(400).json({ error: "Payout setup failed: " + syncError.message });
             }
 
@@ -304,6 +349,10 @@ export function registerAdminWithdrawalRoutes(app: Express) {
                         payTo, mode: bankMode ?? 'upi',
                     },
                 });
+
+                if (!payoutData.alreadyExisted) {
+                    await SecondApproval.recordPaid('withdrawal', requestId, Math.round(amountFloat * 100), (req as any).admin?.userId ?? null).catch(() => null);
+                }
 
                 void BookingNotifications.withdrawalApproved(
                     withdrawal.partnerId,
@@ -480,6 +529,8 @@ export function registerAdminWithdrawalRoutes(app: Express) {
             }
             const changeHold = await PayoutGuard.technicianHold(existing.partnerId);
             if (changeHold) return res.status(409).json({ error: changeHold.message, message: changeHold.message, code: 'PAYOUT_DETAILS_HELD', payableFrom: changeHold.until });
+            // Large payout: refuse before the proof is stored (and the UI asks before anyone transfers).
+            if (!(await twoPersonGuard(res, existing, (req as any).admin?.userId ?? null, false))) return;
 
             const mode = String(req.body?.mode ?? '').trim().toLowerCase() || null;
             if (mode && !['imps', 'neft', 'rtgs', 'upi'].includes(mode)) {
@@ -528,6 +579,8 @@ export function registerAdminWithdrawalRoutes(app: Express) {
             // ATOMIC CLAIM — same guard as the automated path: flip pending ->
             // completed in one conditional statement so a double-click or two
             // admins can't both mark (and pay) the same request.
+            const twoPerson = await twoPersonGuard(res, existing, (req as any).admin?.userId ?? null, true);
+            if (!twoPerson) return;
             let withdrawal: typeof withdrawalRequests.$inferSelect | undefined;
             try {
                 [withdrawal] = await db.update(withdrawalRequests)
@@ -548,6 +601,7 @@ export function registerAdminWithdrawalRoutes(app: Express) {
                     .returning();
             } catch (e: any) {
                 // The same reference recorded at the same moment on another request.
+                await SecondApproval.release((twoPerson as any).approvalId);
                 if (e?.code === '23505') {
                     return res.status(409).json({ error: `Reference ${reference} is already recorded on another withdrawal. Check the UTR: one transfer cannot settle two requests.` });
                 }
@@ -555,6 +609,7 @@ export function registerAdminWithdrawalRoutes(app: Express) {
             }
 
             if (!withdrawal) {
+                await SecondApproval.release((twoPerson as any).approvalId);
                 logger.warn(`[WITHDRAWAL] Concurrent manual approval blocked for request ${requestId}`);
                 return res.status(409).json({
                     error: "This withdrawal was already processed. Refresh to see its current status.",
@@ -578,6 +633,7 @@ export function registerAdminWithdrawalRoutes(app: Express) {
                 },
             });
 
+            await SecondApproval.recordPaid('withdrawal', requestId, Math.round(parseFloat(withdrawal.amount as any) * 100), (req as any).admin?.userId ?? null).catch(() => null);
             logger.info(`[WITHDRAWAL] Request ${requestId} manually paid with proof ${proofUrl.substring(0, 60)}`);
             void BookingNotifications.withdrawalApproved(
                 withdrawal.partnerId,

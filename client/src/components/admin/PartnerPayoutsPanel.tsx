@@ -45,9 +45,21 @@ export default function PartnerPayoutsPanel({ partnerId }: { partnerId: number }
     });
     const pay = useMutation({
         mutationFn: async (how: { method: "cashfree" } | { method: "manual"; reference: string }) => apiRequest("POST", `/api/admin/hub/partners/${partnerId}/payouts/pay-now`, how),
-        onSuccess: (r: any) => { toast({ title: r?.message ?? "Paid" }); setUtr(""); refresh(); },
+        onSuccess: (r: any) => { toast({ title: r?.message ?? "Paid" }); setUtr(""); refresh(); qc.invalidateQueries({ queryKey: [`/api/admin/hub/partners/${partnerId}/payouts/two-person`] }); },
         onError: (e) => toast({ title: "Not paid", description: apiErrorMessage(e), variant: "destructive" }),
     });
+
+    // Two-person rule: large payouts need one staff member's approval, then another pays.
+    const twoKey = [`/api/admin/hub/partners/${partnerId}/payouts/two-person`];
+    const { data: two } = useQuery<{ needed: boolean; reason?: string; firstApprovedBy?: string | null }>({
+        queryKey: twoKey, queryFn: async () => (await apiRequest("GET", twoKey[0])).data,
+    });
+    const approveFirst = useMutation({
+        mutationFn: async () => apiRequest("POST", `/api/admin/hub/partners/${partnerId}/payouts/first-approval`),
+        onSuccess: (r: any) => { toast({ title: "Approved (1 of 2)", description: r?.message }); qc.invalidateQueries({ queryKey: twoKey }); },
+        onError: (e) => toast({ title: "Not approved", description: apiErrorMessage(e), variant: "destructive" }),
+    });
+    const needsFirst = !!two?.needed && !two.firstApprovedBy;
 
     if (!data) return <p className="text-sm text-muted-foreground">Loading payouts…</p>;
 
@@ -67,11 +79,19 @@ export default function PartnerPayoutsPanel({ partnerId }: { partnerId: number }
 
             <div className="rounded-md border p-3 space-y-3">
                 <div className="font-medium">Pay now</div>
+                {two?.needed && (
+                    <div className="rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 flex flex-wrap items-center gap-2">
+                        {two.firstApprovedBy
+                            ? <span>✓ Approved by {two.firstApprovedBy}. A different staff member makes the payment.</span>
+                            : <><span>Needs two staff members: {two.reason}. Approve it first; a different staff member then pays. Don't transfer anything yourself yet.</span>
+                                <Button size="sm" variant="outline" disabled={approveFirst.isPending} onClick={() => approveFirst.mutate()}>Approve (1 of 2)</Button></>}
+                    </div>
+                )}
                 <div className="flex flex-wrap items-end gap-2">
-                    <Button disabled={pay.isPending || data.owed <= 0 || !data.bankReady} onClick={() => pay.mutate({ method: "cashfree" })}>Pay {inr(data.owed)} through Cashfree</Button>
+                    <Button disabled={pay.isPending || needsFirst || data.owed <= 0 || !data.bankReady} onClick={() => pay.mutate({ method: "cashfree" })}>Pay {inr(data.owed)} through Cashfree</Button>
                     <span className="text-xs text-muted-foreground">or, if you already transferred it:</span>
                     <Input className="w-48" placeholder="Bank UTR" value={utr} onChange={(e) => setUtr(e.target.value)} />
-                    <Button variant="outline" disabled={pay.isPending || data.owed <= 0 || utr.trim().length < 4} onClick={() => pay.mutate({ method: "manual", reference: utr.trim() })}>Record manual payment</Button>
+                    <Button variant="outline" disabled={pay.isPending || needsFirst || data.owed <= 0 || utr.trim().length < 4} onClick={() => pay.mutate({ method: "manual", reference: utr.trim() })}>Record manual payment</Button>
                 </div>
             </div>
 

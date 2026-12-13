@@ -94,6 +94,16 @@ export function registerPartnerPlatformRoutes(app: Express) {
             res.json({ success: true, message: run.status === 'paid' ? `Paid ₹${(run.payoutPaise / 100).toLocaleString('en-IN')}.` : 'Sent to Cashfree; it is on its way to the bank.', data: run });
         } catch (e) { hubError(e, res, next); }
     });
+    /** Large payout (two-person rule): first approval; a different staff member then presses Pay now. */
+    app.post('/api/admin/hub/partners/:id/payouts/first-approval', authenticateAdmin, requireSuperAdmin, requireRecentMfa, async (req, res, next) => {
+        try {
+            const r = await PartnerPayouts.approveFirst(adminOf(req).userId, Number(req.params.id));
+            res.json({ success: true, message: r.message, data: r });
+        } catch (e) { hubError(e, res, next); }
+    });
+    app.get('/api/admin/hub/partners/:id/payouts/two-person', authenticateAdmin, async (req, res, next) => {
+        try { res.json({ success: true, data: await PartnerPayouts.twoPersonState(Number(req.params.id)) }); } catch (e) { hubError(e, res, next); }
+    });
     app.get('/api/admin/hub/payouts/queue', authenticateAdmin, async (_req, res, next) => {
         try { res.json({ success: true, data: await PartnerPayouts.queue() }); } catch (e) { hubError(e, res, next); }
     });

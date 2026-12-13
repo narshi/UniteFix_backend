@@ -26,6 +26,7 @@ import { cashfreeKeys } from '../lib/cashfree-env';
 import { recordAudit } from '../lib/audit';
 import logger from '../lib/logger';
 import { holdFrom } from './payout-guard.service';
+import { SecondApproval, ApprovalError } from './second-approval.service';
 
 export const PAYOUT_SCHEDULES = ['weekly', 'fortnightly', 'monthly', 'on_request'] as const;
 export type PayoutSchedule = typeof PAYOUT_SCHEDULES[number];
@@ -140,7 +141,19 @@ export class PartnerPayouts {
         let run = draft;
         try {
             if (!run) run = await SettlementService.create(bpId, adminId, origin === 'request' ? 'Paid on the partner\'s request' : origin === 'schedule' ? 'Scheduled payout' : 'Paid now by staff', origin);
-            const paid = await SettlementService.pay(run.id, adminId, how);
+            // Large payout: a different staff member must have approved it first;
+            // an automatic one stops here and waits for staff (the draft stays).
+            let twoPerson: { approvalId?: number } = {};
+            try {
+                twoPerson = await SecondApproval.authorize('partner_payout', bpId, run.payoutPaise, origin === 'staff' ? adminId : null);
+            } catch (e: any) {
+                if (e instanceof ApprovalError) throw new HubError(e.message, e.code, 409);
+                throw e;
+            }
+            let paid: Awaited<ReturnType<typeof SettlementService.pay>>;
+            try { paid = await SettlementService.pay(run.id, adminId, how); }
+            catch (e) { await SecondApproval.release(twoPerson.approvalId); throw e; }
+            await SecondApproval.recordPaid('partner_payout', bpId, run.payoutPaise, adminId).catch(() => null);
             const open = requestId ? [{ id: requestId }] : await db.select({ id: partnerPayoutRequests.id }).from(partnerPayoutRequests).where(and(eq(partnerPayoutRequests.businessPartnerId, bpId), eq(partnerPayoutRequests.status, 'requested')));
             for (const o of open) {
                 await db.update(partnerPayoutRequests).set({ status: paid.status === 'paid' ? 'paid' : 'processing', settlementRunId: run.id, decidedByAdminId: adminId, decidedAt: new Date() }).where(and(eq(partnerPayoutRequests.id, o.id), eq(partnerPayoutRequests.status, 'requested')));
@@ -151,6 +164,25 @@ export class PartnerPayouts {
             if (e instanceof SettlementError) throw new HubError(e.message, e.code, 409);
             throw e;
         }
+    }
+
+    /** What "Pay now" would pay: the waiting draft, or everything due (paise). */
+    static async payableNow(bpId: number) {
+        const [draft] = await db.select({ p: settlementRuns.payoutPaise }).from(settlementRuns).where(and(eq(settlementRuns.businessPartnerId, bpId), eq(settlementRuns.status, 'draft'))).limit(1);
+        return draft ? draft.p : (await SettlementService.position(bpId)).payout;
+    }
+
+    /** Large payout: one staff member's approval (1 of 2); a different one pays. */
+    static async approveFirst(adminId: number, bpId: number) {
+        const amount = await this.payableNow(bpId);
+        if (!(amount > 0)) throw new HubError('Nothing is due to this partner right now.', 'NOTHING_DUE', 409);
+        try { return await SecondApproval.approveFirst('partner_payout', bpId, amount, adminId); }
+        catch (e: any) { if (e instanceof ApprovalError) throw new HubError(e.message, e.code, 409); throw e; }
+    }
+
+    static async twoPersonState(bpId: number) {
+        const amount = await this.payableNow(bpId);
+        return amount > 0 ? SecondApproval.state('partner_payout', bpId, amount) : { needed: false as const };
     }
 
     static async decline(adminId: number, requestId: number, note: string) {
@@ -172,8 +204,8 @@ export class PartnerPayouts {
             .from(settlementRuns).innerJoin(businessPartners, eq(businessPartners.id, settlementRuns.businessPartnerId))
             .where(eq(settlementRuns.status, 'draft')).orderBy(settlementRuns.createdAt);
         const out = [];
-        for (const q of reqs) out.push({ kind: 'request' as const, id: q.r.id, businessPartnerId: q.r.businessPartnerId, partner: q.name, code: q.code, owed: r2((await SettlementService.position(q.r.businessPartnerId)).payout), note: q.r.note, at: q.r.createdAt });
-        for (const d of drafts) out.push({ kind: 'draft' as const, id: d.run.id, businessPartnerId: d.run.businessPartnerId, partner: d.name, code: d.code, owed: r2(d.run.payoutPaise), note: d.run.notes, at: d.run.createdAt, origin: d.run.origin });
+        for (const q of reqs) out.push({ kind: 'request' as const, id: q.r.id, businessPartnerId: q.r.businessPartnerId, partner: q.name, code: q.code, owed: r2((await SettlementService.position(q.r.businessPartnerId)).payout), note: q.r.note, at: q.r.createdAt, twoPerson: await this.twoPersonState(q.r.businessPartnerId).catch(() => null) });
+        for (const d of drafts) out.push({ kind: 'draft' as const, id: d.run.id, businessPartnerId: d.run.businessPartnerId, partner: d.name, code: d.code, owed: r2(d.run.payoutPaise), note: d.run.notes, at: d.run.createdAt, origin: d.run.origin, twoPerson: await this.twoPersonState(d.run.businessPartnerId).catch(() => null) });
         return out;
     }
 

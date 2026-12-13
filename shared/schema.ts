@@ -4781,3 +4781,24 @@ export const newsEvents = pgTable("news_events", {
   userId: integer("user_id"),
   createdAt: timestamp("created_at").defaultNow(),
 }, (t) => ({ paperIdx: index("news_events_paper_idx").on(t.paperId, t.kind, t.createdAt) }));
+
+/**
+ * Two-person rule for large payouts (SecondApproval). 'first' = one staff
+ * member's approval of one payout and amount (used once, by a different
+ * staff member who pays); 'paid' = a payout that went out, for the 24-hour
+ * total. Times are written by the server.
+ */
+export const payoutApprovals = pgTable("payout_approvals", {
+  id: serial("id").primaryKey(),
+  kind: text("kind").notNull(),                 // withdrawal | partner_payout
+  refId: integer("ref_id").notNull(),           // withdrawal id, or business partner id
+  amountPaise: integer("amount_paise").notNull(),
+  stage: text("stage").notNull(),               // first | paid
+  adminId: integer("admin_id"),
+  usedBy: integer("used_by"),
+  usedAt: timestamp("used_at"),
+  createdAt: timestamp("created_at").notNull(),
+}, (t) => ({
+  refIdx: index("payout_approvals_ref_idx").on(t.kind, t.refId),
+  stageIdx: index("payout_approvals_stage_created_idx").on(t.stage, t.createdAt),
+}));

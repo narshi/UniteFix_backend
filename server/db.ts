@@ -215,6 +215,24 @@ export async function runStartupMigrations(): Promise<void> {
       ALTER TABLE business_partners ADD COLUMN IF NOT EXISTS payout_details_changed_at TIMESTAMP;
     `);
 
+    // 6i. Two-person rule for large payouts: first approvals and the payouts
+    // that went out (for the 24-hour total). New table; nothing else changes.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS payout_approvals (
+        id SERIAL PRIMARY KEY,
+        kind TEXT NOT NULL,
+        ref_id INTEGER NOT NULL,
+        amount_paise INTEGER NOT NULL,
+        stage TEXT NOT NULL,
+        admin_id INTEGER,
+        used_by INTEGER,
+        used_at TIMESTAMP,
+        created_at TIMESTAMP NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS payout_approvals_ref_idx ON payout_approvals (kind, ref_id);
+      CREATE INDEX IF NOT EXISTS payout_approvals_stage_created_idx ON payout_approvals (stage, created_at);
+    `);
+
     // 7. employees.negative_balance_flag
     //
     // NOT this feature's column — it was added to shared/schema.ts without a
