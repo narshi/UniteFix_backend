@@ -57,12 +57,56 @@ export function canonicalHost() {
     return (req: Request, res: Response, next: NextFunction) => {
         const app = publicAppUrl();
         if (!app || !/\.onrender\.com$/i.test(req.hostname)) return next();
+        if (onrenderClosed()) return closedAnswer(req, res, app);
         if (req.method !== 'GET' && req.method !== 'HEAD') return next();
         const p = req.path;
         if (p.startsWith('/api/') || p === '/api' || p.startsWith('/news/read/') || p.startsWith('/pdfjs/') || p.startsWith('/.well-known/')) return next();
         const target = p === '/admin' || p.startsWith('/admin/') ? adminAppUrl() : app;
         res.redirect(301, `${target}${req.originalUrl}`);
     };
+}
+
+/**
+ * ONRENDER_CLOSED=1 (security L5): the onrender.com address stops serving
+ * anything, so every request goes through Cloudflare and app.unitefix.com.
+ * Until then, anyone could call the API there and skip Cloudflare entirely.
+ *
+ * Turn it on only after BOTH:
+ *   1. Razorpay / Cashfree webhooks point at app.unitefix.com (providers don't
+ *      follow redirects reliably: a webhook still aimed here would fail);
+ *   2. the minimum app version (Settings → App updates) is 38 or more, so no
+ *      installed app still calls this address (builds before 1.0.37 did).
+ *
+ * Then:
+ *   - pages (GET/HEAD outside the API): 301 to the real domain, as before;
+ *   - API calls from an old app: 426 UPDATE_REQUIRED — the answer apps built
+ *     since 23 Oct 2026 already show as "please update". Not a redirect: a
+ *     redirect to another domain drops the Authorization header, which old
+ *     apps would show as being signed out;
+ *   - webhooks and any other non-GET: 308 to the same path on app.unitefix.com,
+ *     so a sender that does follow redirects still arrives, with its body;
+ *   - /api/health still answers here (Render's health check).
+ */
+const onrenderClosed = () => process.env.ONRENDER_CLOSED === '1';
+
+function closedAnswer(req: Request, res: Response, app: string) {
+    const p = req.path;
+    if (p === '/api/health') return res.json({ status: 'healthy', host: 'closed' });
+    const isApi = p === '/api' || p.startsWith('/api/');
+    if (isApi && /^\/api\/(webhooks?|payments?\/webhook|razorpay\/webhook|cashfree\/webhook)/i.test(p)) {
+        return res.redirect(308, `${app}${req.originalUrl}`);
+    }
+    if (isApi) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(426).json({
+            success: false,
+            code: 'UPDATE_REQUIRED',
+            message: 'Please update UniteFix from the Play Store to keep using the app.',
+        });
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return res.redirect(308, `${app}${req.originalUrl}`);
+    const target = p === '/admin' || p.startsWith('/admin/') ? adminAppUrl() : app;
+    return res.redirect(301, `${target}${req.originalUrl}`);
 }
 
 /**

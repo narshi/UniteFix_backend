@@ -71,6 +71,29 @@ async function main() {
         process.env.NODE_ENV = saved.node ?? 'development';
         for (const [k, v] of [['PUBLIC_APP_URL', saved.app], ['PUBLIC_API_URL', saved.api], ['CLIENT_URL', saved.client]] as const) { if (v == null) delete process.env[k]; else process.env[k] = v; }
 
+        // ── ONRENDER_CLOSED=1 (security L5): the Render address serves nothing ──
+        process.env.PUBLIC_APP_URL = 'https://app.unitefix.com';
+        process.env.ADMIN_APP_URL = 'https://admin.unitefix.com';
+        check('switch off (default): the API still answers on the Render address', (await get(port, '/api/news/feed', R)).status === 200);
+        process.env.ONRENDER_CLOSED = '1';
+        const oldApp = await get(port, '/api/customer/services', R);
+        const oj = JSON.parse(oldApp.body || '{}');
+        check('closed: an old app\'s API call gets 426 UPDATE_REQUIRED (its update screen), not served', oldApp.status === 426 && oj.code === 'UPDATE_REQUIRED' && !oldApp.body.includes('served here'), oldApp.body);
+        const login = await get(port, '/api/admin/auth/login', R, 'POST');
+        check('…a sign-in attempt there is not served either (can\'t skip Cloudflare)', login.status === 426 && !login.body.includes('served here'));
+        const wh = await get(port, '/api/webhooks/razorpay?x=1', R, 'POST');
+        check('…a payment webhook is sent on to app.unitefix.com with its body (308)', wh.status === 308 && wh.location === 'https://app.unitefix.com/api/webhooks/razorpay?x=1', JSON.stringify(wh));
+        check('…RazorpayX and India Post webhooks too', (await get(port, '/api/webhooks/razorpayx', R, 'POST')).status === 308 && (await get(port, '/api/webhooks/india-post', R, 'POST')).status === 308);
+        const reader = await get(port, '/news/read/5?exp=1&sig=x', R);
+        check('…the newspaper reader moves to app.unitefix.com', reader.status === 301 && reader.location === 'https://app.unitefix.com/news/read/5?exp=1&sig=x');
+        check('…pages still move as before', (await get(port, '/admin/news', R)).location === 'https://admin.unitefix.com/admin/news' && (await get(port, '/pay/t', R)).location === 'https://app.unitefix.com/pay/t');
+        check('…a non-API form post is sent on with 308', (await get(port, '/news/e/abc', R, 'POST')).status === 308);
+        const health = await get(port, '/api/health', R);
+        check('…the health check still answers there (Render)', health.status === 200 && JSON.parse(health.body).status === 'healthy');
+        check('…and app.unitefix.com is untouched: everything served', (await get(port, '/api/customer/services', 'app.unitefix.com')).status === 200 && (await get(port, '/api/webhooks/razorpay', 'app.unitefix.com', 'POST')).status === 200);
+        delete process.env.ONRENDER_CLOSED;
+        delete process.env.PUBLIC_APP_URL; delete process.env.ADMIN_APP_URL;
+
         check('no App Links file until the fingerprint is set',(await get(port, '/.well-known/assetlinks.json', 'app.unitefix.com')).status === 404);
         process.env.ANDROID_CERT_SHA256 = 'ab:cd:'.repeat(16).slice(0, 95);
         const al = await get(port, '/.well-known/assetlinks.json', 'app.unitefix.com');

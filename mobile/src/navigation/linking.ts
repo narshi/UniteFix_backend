@@ -20,10 +20,14 @@ import { capturePartnerLink } from '../services/partnerLinks';
 
 const prefix = Linking.createURL('/');
 
-export const linkingConfig: LinkingOptions<any> = {
-    prefixes: [prefix, 'unitefix://'],
-    config: {
-        screens: {
+/**
+ * Screen name → path, or a nested navigator's own map. Typed here because
+ * react-navigation 7.25 infers `{}` three levels below `LinkingOptions<any>`
+ * and refused the tab screens nested in CustomerMain / EmployeeMain.
+ */
+type ScreenPaths = { [screen: string]: string | { path?: string; exact?: boolean; initialRouteName?: string; screens?: ScreenPaths } };
+
+const screens: ScreenPaths = {
             Auth: {
                 screens: {
                     Login: 'login',
@@ -77,8 +81,11 @@ export const linkingConfig: LinkingOptions<any> = {
                     Notifications: 'partner/notifications',
                 },
             },
-        },
-    },
+};
+
+export const linkingConfig: LinkingOptions<any> = {
+    prefixes: [prefix, 'unitefix://'],
+    config: { screens: screens as NonNullable<LinkingOptions<any>['config']>['screens'] },
 
     async getInitialURL() {
         // Check if the app was opened via a deep link
