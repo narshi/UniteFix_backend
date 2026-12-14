@@ -103,7 +103,7 @@ import { registerAdminWithdrawalRoutes } from "./routes/admin-withdrawals.routes
 import { registerAdminDbConsoleRoutes } from "./routes/admin-db-console.routes";
 import { registerUploadRoutes } from "./routes/upload.routes";
 import { registerPartnerProfileRoutes } from "./routes/partner-profile.routes";
-import { authLimiter, identityLimiter, sessionLimiter, adminLimiter, partnerLimiter, mobileLimiter, publicLimiter, celebrationsBrowseLimiter } from "./middleware/rate-limit";
+import { authLimiter, adminAuthLimiter, identityLimiter, sessionLimiter, adminLimiter, partnerLimiter, mobileLimiter, publicLimiter, celebrationsBrowseLimiter } from "./middleware/rate-limit";
 import { BillingEngine } from "./services/billing-engine";
 import { PaymentTrackingService } from "./services/payment-tracking.service";
 import { PaymentService } from "./services/payment.service";
@@ -285,7 +285,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (IDENTITY_PATHS.test(req.path)) return identityLimiter(req, res, next);
     return authLimiter(req, res, next);
   });
-  app.use("/api/admin/auth", authLimiter); // Admin login protection
+  // Staff / Partner Hub sign-in: only the steps that check a password or a code
+  // count, and only when they fail (see RATE_LIMIT_CONFIG.adminAuth). Sign-out,
+  // the two-step status and starting setup are not credential guesses.
+  const ADMIN_CREDENTIAL_PATHS = /^\/(login|mfa\/(verify|setup\/confirm|step-up|disable|backup-codes))\/?$/;
+  app.use("/api/admin/auth", (req, res, next) => (ADMIN_CREDENTIAL_PATHS.test(req.path) ? adminAuthLimiter(req, res, next) : next()));
 
   app.use("/api/admin", adminLimiter);
   app.use("/api/serviceman", partnerLimiter);

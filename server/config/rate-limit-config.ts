@@ -20,6 +20,24 @@ export const RATE_LIMIT_CONFIG: Record<string, RateLimitConfig> = {
         message: 'Too many authentication attempts. Please try again later.',
     },
 
+    // Staff / Partner Hub sign-in (password, two-step code, backup code),
+    // per connection. Only FAILED attempts count (successful steps don't), and
+    // it has its own count, apart from the customer app's sign-ins.
+    //
+    // It used to share `auth` (5 calls of any kind per 15 minutes per
+    // connection, customer app included): an admin who mistyped one two-step
+    // code was refused at the next try ("too many attempts") because their
+    // own password step, sign-outs and the office's phones had used the rest.
+    //
+    // Guessing one account is stopped by LoginGuard (paused after 5 wrong
+    // passwords or codes, doubling each time). This is the backstop against
+    // spraying many accounts from one place.
+    adminAuth: {
+        windowMs: 15 * 60 * 1000,
+        max: 20,                   // 20 FAILED attempts per window
+        message: 'Too many failed sign-in attempts from this network. Please wait 15 minutes and try again.',
+    },
+
     // Phone/OTP identity verification — Truecaller, Firebase, phone checks.
     //
     // Deliberately far more generous than `auth`, for two reasons:

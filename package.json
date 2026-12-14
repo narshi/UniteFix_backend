@@ -87,6 +87,7 @@
     "smoke:nodemailer": "tsx scripts/smoke-nodemailer.ts",
     "smoke:drizzle-errors": "tsx scripts/smoke-drizzle-errors.ts",
     "smoke:client-ip": "tsx scripts/smoke-client-ip.ts",
+    "smoke:admin-signin-limit": "tsx scripts/smoke-admin-signin-limit.ts",
     "e2e:negative": "tsx scripts/e2e-negative.ts",
     "ui:negative": "tsx scripts/ui-e2e-negative.ts",
     "smoke:partner-services": "tsx scripts/smoke-partner-services.ts",

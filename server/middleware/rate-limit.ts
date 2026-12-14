@@ -42,7 +42,7 @@ const addressKey = (req: Request) => `ip:${ipKeyGenerator(clientIp(req))}`;
 // RATE_LIMIT_ENFORCE: comma-separated limiter names, or "all" / "none".
 // Default: the password-login limit and two low-volume, abuse-prone forms —
 // they blocked before and keep blocking, now against the right key.
-const DEFAULT_ENFORCED = 'auth,operatorApply,celebrationsSubmit';
+const DEFAULT_ENFORCED = 'auth,adminAuth,operatorApply,celebrationsSubmit';
 export function isEnforced(name: string): boolean {
     const raw = (process.env.RATE_LIMIT_ENFORCE ?? DEFAULT_ENFORCED).trim().toLowerCase();
     if (raw === 'all') return true;
@@ -92,12 +92,14 @@ export function rateLimitReport() {
 
 type Keying = 'account' | 'address';
 
-function makeLimiter(name: keyof typeof RATE_LIMIT_CONFIG, keying: Keying): RequestHandler {
+function makeLimiter(name: keyof typeof RATE_LIMIT_CONFIG, keying: Keying, opts: { failedOnly?: boolean } = {}): RequestHandler {
     const cfg = RATE_LIMIT_CONFIG[name];
     const prop = `rateLimit_${name}`;
     const limiter = rateLimit({
         windowMs: cfg.windowMs,
         limit: cfg.max,
+        // Count only answers of 400 and above (a wrong password or code), not successful steps.
+        skipSuccessfulRequests: !!opts.failedOnly,
         standardHeaders: true,
         legacyHeaders: false,
         skip: skipInLocalTests,
@@ -130,6 +132,8 @@ function makeLimiter(name: keyof typeof RATE_LIMIT_CONFIG, keying: Keying): Requ
 
 // Sign-in: anonymous by nature — counted per address.
 export const authLimiter = makeLimiter('auth', 'address');
+/** Staff / Partner Hub credential attempts: failed ones only, own count. See RATE_LIMIT_CONFIG.adminAuth. */
+export const adminAuthLimiter = makeLimiter('adminAuth', 'address', { failedOnly: true });
 /**
  * Phone/OTP identity verification. See RATE_LIMIT_CONFIG.identity for why this
  * is much looser than `authLimiter`.

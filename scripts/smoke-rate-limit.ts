@@ -74,8 +74,10 @@ async function main() {
         // ── password login: enforced by default, counted once per attempt ──
         const office = `${net}.7`;
         const tries = [];
-        for (let i = 0; i < 6; i++) tries.push(await hit('/api/admin/auth/login', { 'CF-Connecting-IP': office }, 'POST', { username: `nobody_${stamp}`, password: 'wrong-password' }));
-        check('admin login: 5 attempts per 15 minutes, each counted once; the 6th is refused', tries.slice(0, 5).every(t => t.status !== 429) && tries[5].status === 429, tries.map(t => `${t.status}:${t.remaining}`).join(' '));
+        // Staff sign-in (adminAuth): 20 FAILED attempts per 15 minutes per connection, each counted once; the 21st is refused.
+        // (Different usernames: one account is paused sooner, at 5 wrong, by LoginGuard — smoke:login-lockout.)
+        for (let i = 0; i < 21; i++) tries.push(await hit('/api/admin/auth/login', { 'CF-Connecting-IP': office }, 'POST', { username: `nobody_${stamp}_${i}`, password: 'wrong-password' }));
+        check('admin login: 20 failed attempts per 15 minutes, each counted once; the 21st is refused', tries.slice(0, 20).every(t => t.status !== 429) && tries[20].status === 429, tries.map(t => t.status).join(' '));
         const elsewhere = await hit('/api/admin/auth/login', { 'CF-Connecting-IP': `${net}.8` }, 'POST', { username: `nobody_${stamp}`, password: 'wrong-password' });
         check('…while staff at another address can still sign in', elsewhere.status !== 429, String(elsewhere.status));
 
@@ -85,7 +87,7 @@ async function main() {
         const rep = await api.get('/api/admin/security/rate-limits', T);
         const pubRow = rep.body?.data?.limiters?.find((l: any) => l.name === 'public');
         check('super admin sees the report: public limit in watch mode, and who went over', rep.status === 200 && pubRow?.mode === 'watch' && pubRow.overLimit >= 5 && pubRow.topOver.some((o: any) => o.key.includes(`${net}.3`)), JSON.stringify(pubRow)?.slice(0, 300));
-        const authRow = rep.body?.data?.limiters?.find((l: any) => l.name === 'auth');
+        const authRow = rep.body?.data?.limiters?.find((l: any) => l.name === 'adminAuth');
         check('…and the login limit in enforce mode, with the refusal counted', authRow?.mode === 'enforce' && authRow.blocked >= 1, JSON.stringify(authRow)?.slice(0, 200));
         const appTok = jwt.sign({ userId: 1, role: 'user' }, SECRET, { expiresIn: '5m' });
         check('a customer token cannot read it', (await api.get('/api/admin/security/rate-limits', appTok)).status === 403);
