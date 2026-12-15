@@ -12,6 +12,12 @@
  *   all              everyone
  * Anyone may set it up before it's required.
  *
+ * Partner Hub, by date: PARTNER_MFA_FROM=YYYY-MM-DD makes partner_payouts
+ * required from 00:00 IST that day, without anyone touching Render on the
+ * day. Before it, those partners see a banner with the date; from it, a Hub
+ * login without two-step can only set it up (authenticateHub), including a
+ * login that signed in before the date.
+ *
  * Sign-in: password → (if set up) a 6-digit code or a backup code → token.
  * Not set up but required: password → set up now (QR) → token. Between the
  * steps the browser holds a 10-minute "half sign-in" token signed with a
@@ -47,8 +53,41 @@ export type MfaGroup = 'super_admin' | 'finance' | 'staff' | 'partner_payouts' |
 const halfKey = () => crypto.createHash('sha256').update(`mfa-half-signin:${process.env.JWT_SECRET ?? ''}`).digest('hex');
 const hashBackup = (c: string) => crypto.createHash('sha256').update(`backup:${c.toLowerCase().replace(/[^a-z0-9]/g, '')}`).digest('hex');
 
-export function requiredGroups(): Set<MfaGroup> {
-    return new Set(String(process.env.MFA_REQUIRED ?? '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean) as MfaGroup[]);
+/** PARTNER_MFA_FROM as the moment it starts (00:00 IST), or null when unset or malformed. */
+export function partnerRequiredFrom(): Date | null {
+    const v = String(process.env.PARTNER_MFA_FROM ?? '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+    const d = new Date(`${v}T00:00:00+05:30`);
+    return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function requiredGroups(now: Date = new Date()): Set<MfaGroup> {
+    const groups = new Set(String(process.env.MFA_REQUIRED ?? '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean) as MfaGroup[]);
+    const from = partnerRequiredFrom();
+    if (from && now.getTime() >= from.getTime()) groups.add('partner_payouts');
+    return groups;
+}
+
+/** Could a Partner Hub login be required to use two-step at all right now? (Cheap: no database.) */
+function hubRequirementActive(): boolean {
+    const req = requiredGroups();
+    return req.has('all') || req.has('partners') || req.has('partner_payouts') || req.has('operators');
+}
+
+/**
+ * For authenticateHub, on every Hub request: true when this login must have
+ * two-step and has not set it up. Logins that have it, or when nothing is
+ * required, cost no lookup; the answer is kept for a minute per login.
+ */
+const hubCache = new Map<number, { at: number; required: boolean }>();
+export async function hubNeedsTwoStep(adminUserId: number, mfaEnabled: boolean): Promise<boolean> {
+    if (mfaEnabled || !hubRequirementActive()) return false;
+    const hit = hubCache.get(adminUserId);
+    if (hit && Date.now() - hit.at < 60_000) return hit.required;
+    const required = await isRequiredFor(adminUserId);
+    hubCache.set(adminUserId, { at: Date.now(), required });
+    if (hubCache.size > 5000) hubCache.clear();
+    return required;
 }
 
 /** The groups this login belongs to (for MFA_REQUIRED). */
@@ -110,11 +149,17 @@ export class MfaService {
     static async status(adminUserId: number) {
         const [r] = await db.select({ enabledAt: adminUsers.mfaEnabledAt, codes: adminUsers.mfaBackupCodes })
             .from(adminUsers).where(eq(adminUsers.id, adminUserId)).limit(1);
+        const groups = await groupsOf(adminUserId);
+        const req = requiredGroups();
+        const from = partnerRequiredFrom();
         return {
             enabled: !!r?.enabledAt,
             enabledAt: r?.enabledAt ?? null,
             backupCodesLeft: r?.codes?.length ?? 0,
-            required: await isRequiredFor(adminUserId),
+            required: Array.from(req).some(g => groups.has(g)),
+            // A date ahead, for this login: the Hub's banner shows it.
+            requiredFrom: from && from.getTime() > Date.now() && groups.has('partner_payouts') ? from.toISOString() : null,
+            isPartner: groups.has('partners'),
         };
     }
 

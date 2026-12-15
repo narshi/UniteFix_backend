@@ -71,7 +71,7 @@ export function authenticateHub(opts: { allowPending?: boolean } = {}) {
         }
 
         try {
-            const [login] = await db.select({ isActive: adminUsers.isActive, deletedAt: adminUsers.deletedAt, username: adminUsers.username, mustChangePassword: adminUsers.mustChangePassword })
+            const [login] = await db.select({ isActive: adminUsers.isActive, deletedAt: adminUsers.deletedAt, username: adminUsers.username, mustChangePassword: adminUsers.mustChangePassword, mfaEnabledAt: adminUsers.mfaEnabledAt })
                 .from(adminUsers).where(eq(adminUsers.id, decoded.userId)).limit(1);
             if (!login || login.deletedAt || login.isActive === false) {
                 return res.status(403).json({ success: false, code: 'LOGIN_DISABLED', message: 'This login has been switched off. Ask the business owner.' });
@@ -84,6 +84,15 @@ export function authenticateHub(opts: { allowPending?: boolean } = {}) {
             const ctx = await PartnerHubService.context(decoded.userId, login.username);
             if (!ctx) {
                 return res.status(403).json({ success: false, message: 'This login is not linked to a partner business. Contact UniteFix.' });
+            }
+            // Two-step required for this login (PARTNER_MFA_FROM / MFA_REQUIRED)
+            // and not set up: only "who am I", so the Hub can show the setup
+            // screen. Covers logins that signed in before it became required.
+            if (req.path !== '/api/hub/me') {
+                const { hubNeedsTwoStep } = await import('../services/mfa.service');
+                if (await hubNeedsTwoStep(decoded.userId, !!login.mfaEnabledAt)) {
+                    return res.status(403).json({ success: false, code: 'MFA_SETUP_REQUIRED', message: 'Two-step login is now required for your Partner Hub login. Set it up to continue: it takes 2 minutes.' });
+                }
             }
             if (ctx.status !== 'active' && !opts.allowPending) {
                 return res.status(403).json({

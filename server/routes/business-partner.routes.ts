@@ -185,6 +185,39 @@ export function registerBusinessPartnerRoutes(app: Express) {
         } catch (error) { next(error); }
     });
 
+    /**
+     * The business's website logins (owner and team), each with two-step on or
+     * off, and whether two-step is or will be required for them — so staff can
+     * answer "I lost my phone" by resetting the right login.
+     */
+    app.get('/api/admin/business-partners/:id/logins', authenticateAdmin, async (req, res, next) => {
+        try {
+            const bp = await BusinessPartnerService.byId(Number(req.params.id));
+            if (!bp) return res.status(404).json({ success: false, message: 'Business partner not found' });
+            const rows = (await db.execute(sql`
+                SELECT a.id AS "adminUserId", a.username, a.mfa_enabled_at AS "twoStepSince", a.last_login AS "lastLogin",
+                       a.is_active AS "isActive", COALESCE(pu.role, 'owner') AS role, pu.display_name AS "displayName"
+                  FROM admin_users a
+                  LEFT JOIN partner_users pu ON pu.admin_user_id = a.id
+                 WHERE a.deleted_at IS NULL
+                   AND (a.id = ${bp.adminUserId ?? 0} OR (pu.business_partner_id = ${bp.id} AND pu.status = 'active'))
+                 ORDER BY (a.id = ${bp.adminUserId ?? 0}) DESC, a.id`) as any).rows ?? [];
+            const { partnerRequiredFrom, requiredGroups } = await import('../services/mfa.service');
+            const hasPayouts = !!(bp.bankAccountNumber || bp.upiId);
+            const req_ = requiredGroups();
+            const from = partnerRequiredFrom();
+            res.json({
+                success: true,
+                data: {
+                    logins: rows,
+                    hasPayouts,
+                    requiredNow: req_.has('all') || req_.has('partners') || (hasPayouts && req_.has('partner_payouts')),
+                    requiredFrom: hasPayouts && from && from.getTime() > Date.now() ? from.toISOString() : null,
+                },
+            });
+        } catch (error) { next(error); }
+    });
+
     /** Admin-created partners are approved on creation — the admin IS the approval. */
     app.post('/api/admin/business-partners', authenticateAdmin, requireSuperAdmin, validateBody(createSchema),
         async (req: Request, res: Response, next: NextFunction) => {

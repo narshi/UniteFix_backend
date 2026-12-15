@@ -26,6 +26,53 @@ import HubAdminPanel from "@/components/admin/HubAdminPanel";
 import PartnerChecksPanel from "@/components/admin/PartnerChecksPanel";
 import PartnerPayoutsPanel from "@/components/admin/PartnerPayoutsPanel";
 import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
+import { useAdminMe } from "@/lib/admin-auth";
+
+interface PortalLogin { adminUserId: number; username: string; role: string; displayName: string | null; twoStepSince: string | null; lastLogin: string | null; isActive: boolean }
+
+/** The business's website logins with two-step on/off, and a reset for a lost phone (super admin). */
+function TwoStepLogins({ bpId }: { bpId: number }) {
+    const { toast } = useToast();
+    const { admin: me } = useAdminMe();
+    const q = useQuery<{ logins: PortalLogin[]; hasPayouts: boolean; requiredNow: boolean; requiredFrom: string | null }>({
+        queryKey: ["/api/admin/business-partners", bpId, "logins"],
+        queryFn: async () => (await apiRequest("GET", `/api/admin/business-partners/${bpId}/logins`)).data,
+    });
+    const reset = useMutation({
+        mutationFn: async (id: number) => apiRequest("POST", `/api/admin/admins/${id}/mfa/reset`, {}),
+        onSuccess: (r: any) => { q.refetch(); toast({ title: "Two-step reset", description: r?.message }); },
+        onError: (e: unknown) => toast({ title: "Not reset", description: apiErrorMessage(e), variant: "destructive" }),
+    });
+    const d = q.data;
+    if (!d || d.logins.length === 0) return null;
+    const rule = d.requiredNow ? "Required for these logins."
+        : d.requiredFrom ? `Required from ${format(new Date(d.requiredFrom), "d MMM yyyy")} (payouts go to their bank account or UPI).`
+            : d.hasPayouts ? "Optional for now." : "Optional (no payout account on file).";
+    return (
+        <div className="rounded-md border p-3" data-testid="bp-two-step">
+            <div className="text-xs uppercase tracking-wide text-muted-foreground">Website logins · two-step</div>
+            <p className="mt-1 text-xs text-muted-foreground">{rule}</p>
+            <ul className="mt-2 space-y-1.5">
+                {d.logins.map(l => (
+                    <li key={l.adminUserId} className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="font-medium">{l.displayName ?? l.username}</span>
+                        <span className="text-xs text-muted-foreground">{l.username} · {l.role}</span>
+                        {l.twoStepSince
+                            ? <Badge variant="outline" className="text-[hsl(160,84%,55%)]">two-step on</Badge>
+                            : <Badge variant="outline" className={d.requiredNow || d.requiredFrom ? "text-[hsl(38,92%,60%)]" : "text-muted-foreground"}>two-step off</Badge>}
+                        {l.twoStepSince && me?.isSuperAdmin && (
+                            <Button size="sm" variant="ghost" className="h-7" disabled={reset.isPending}
+                                onClick={() => { if (window.confirm(`Reset two-step login for ${l.username}? Use this when they have lost their phone. They are signed out everywhere and set it up again at their next sign-in.`)) reset.mutate(l.adminUserId); }}>
+                                Reset two-step
+                            </Button>
+                        )}
+                    </li>
+                ))}
+            </ul>
+            {!me?.isSuperAdmin && d.logins.some(l => l.twoStepSince) && <p className="mt-2 text-xs text-muted-foreground">A super admin can reset two-step for a lost phone.</p>}
+        </div>
+    );
+}
 
 /** The partner's customer link and code: customers who use it book this partner. Shown on request. */
 function CustomerCode({ bpId }: { bpId: number }) {
@@ -255,6 +302,7 @@ export default function BusinessPartnersPage() {
                                                 {!bp.hasMobileLogin && bp.status === "active" && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "/mobile-login" })}>Create app login on {bp.contactPhone}</Button>}
                                             </div>
                                         </div>
+                                        {bp.hasPortalLogin && <TwoStepLogins bpId={bp.id} />}
                                         {bp.status === "active" && <CustomerCode bpId={bp.id} />}
                                         <div className="rounded-md border p-3">
                                             <div className="text-xs uppercase tracking-wide text-muted-foreground">Payout account</div>

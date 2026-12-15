@@ -695,10 +695,15 @@ export function authenticateBusinessPartner(req: Request, res: Response, next: N
             // switched off or removed kept placing B2B orders here until its
             // 8-hour token ran out.
             if (viaPortal) {
-                const [login] = await db.select({ isActive: adminUsers.isActive, deletedAt: adminUsers.deletedAt }).from(adminUsers)
+                const [login] = await db.select({ isActive: adminUsers.isActive, deletedAt: adminUsers.deletedAt, mfaEnabledAt: adminUsers.mfaEnabledAt }).from(adminUsers)
                     .where(eq(adminUsers.id, decoded.userId)).limit(1);
                 if (!login || login.isActive === false || login.deletedAt) {
                     return res.status(403).json({ success: false, code: 'LOGIN_DISABLED', message: 'This login has been switched off. Contact UniteFix.' });
+                }
+                // Same rule as the Hub: two-step required and not set up → set it up first.
+                const { hubNeedsTwoStep } = await import('../services/mfa.service');
+                if (await hubNeedsTwoStep(decoded.userId, !!login.mfaEnabledAt)) {
+                    return res.status(403).json({ success: false, code: 'MFA_SETUP_REQUIRED', message: 'Two-step login is now required for your Partner Hub login. Set it up to continue: it takes 2 minutes.' });
                 }
             }
             // The mobile door must also still be a live user.

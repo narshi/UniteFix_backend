@@ -20,6 +20,7 @@ import NotFound from "@/pages/not-found";
 import { AlertBell } from "@/components/hub/AlertBell";
 import SetOwnPassword from "@/components/hub/SetOwnPassword";
 import { TwoStepSettings } from "@/components/security/TwoStepSettings";
+import { TwoStepBanner, TwoStepRequiredScreen, useTwoStepStatus } from "@/components/hub/TwoStepGate";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const Icon = ({ name, className = "" }: { name: string; className?: string }) => (
@@ -120,6 +121,7 @@ function Sidebar({ me, open, onClose }: { me: HubMe; open: boolean; onClose: () 
 
 export default function PartnerHubLayout() {
   const { me, isLoading, error } = useHubMe();
+  const twoStep = useTwoStepStatus();
   const [open, setOpen] = useState(false);
   const [location, navigate] = useLocation();
 
@@ -158,6 +160,7 @@ export default function PartnerHubLayout() {
   }
 
   if (me.mustChangePassword) return <SetOwnPassword username={me.username} />;
+  if (twoStep.status?.required && !twoStep.status.enabled) return <TwoStepRequiredScreen onDone={twoStep.reload} />;
 
   const routes = HUB_ENTRIES.filter(e => visible(me, e));
 
@@ -172,6 +175,7 @@ export default function PartnerHubLayout() {
           <span className="font-bold tracking-tight text-white truncate">{me.displayName}</span>
           <div className="ml-auto"><AlertBell /></div>
         </header>
+        <TwoStepBanner status={twoStep.status} onChanged={twoStep.setStatus} />
         <Switch>
           {routes.map(e => <Route key={e.path} path={e.path} component={e.component} />)}
           {routes.flatMap(e => (e.aliases ?? []).map(a => <Route key={a} path={a} component={e.component} />))}

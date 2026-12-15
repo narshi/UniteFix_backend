@@ -11,10 +11,11 @@ import { Input } from "@/components/ui/input";
 import { twoStepCall } from "@/lib/two-step";
 import { TwoStepSetup, BackupCodes } from "./TwoStepSetup";
 
-interface Status { enabled: boolean; enabledAt: string | null; backupCodesLeft: number; required: boolean }
+interface Status { enabled: boolean; enabledAt: string | null; backupCodesLeft: number; required: boolean; requiredFrom?: string | null; isPartner?: boolean }
 type Mode = "view" | "setup" | "codes" | "renew" | "off";
 
-export function TwoStepSettings() {
+/** `onChanged`: called after each status load, so a parent (the Hub) can react when two-step is switched on or off. */
+export function TwoStepSettings({ onChanged }: { onChanged?: (s: Status) => void } = {}) {
   const [status, setStatus] = useState<Status | null>(null);
   const [mode, setMode] = useState<Mode>("view");
   const [codes, setCodes] = useState<string[]>([]);
@@ -22,7 +23,7 @@ export function TwoStepSettings() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = () => twoStepCall("/api/admin/auth/mfa/status", {}, "GET").then(r => { if (r.ok) setStatus(r.body.data); else setError(r.body?.message ?? "Could not load."); });
+  const load = () => twoStepCall("/api/admin/auth/mfa/status", {}, "GET").then(r => { if (r.ok) { setStatus(r.body.data); onChanged?.(r.body.data); } else setError(r.body?.message ?? "Could not load."); });
   useEffect(() => { load(); }, []);
 
   const withCode = async (path: string, after: (body: any) => void) => {
