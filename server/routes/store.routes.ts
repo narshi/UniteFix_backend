@@ -132,7 +132,8 @@ export function registerStoreRoutes(app: Express) {
     app.post('/api/store/checkout', mobileLimiter, authenticateToken, async (req, res, next) => {
         try {
             const b = parse(source.extend({ shipTo }), req.body);
-            const data = await StoreCheckout.start(uid(req), b, req.get('Idempotency-Key'));
+            const { AppPay } = await import('../services/app-pay.service');
+            const data = await StoreCheckout.start(uid(req), b, req.get('Idempotency-Key'), { cashfree: AppPay.useCashfree(req, 'app_shop') });
             res.status(data.replay ? 200 : 201).json({ success: true, data });
         } catch (e) { hubError(e, res, next); }
     });
@@ -159,7 +160,9 @@ export function registerStoreRoutes(app: Express) {
     });
     app.post('/api/store/checkout/:id/verify', authenticateToken, async (req, res, next) => {
         try {
-            const b = parse(z.object({ razorpay_order_id: z.string().min(1), razorpay_payment_id: z.string().min(1), razorpay_signature: z.string().min(1) }), req.body);
+            const b = typeof req.body?.cf_order_id === 'string'
+                ? parse(z.object({ cf_order_id: z.string().regex(/^app_[a-z]+_[a-z0-9]+$/) }), req.body)
+                : parse(z.object({ razorpay_order_id: z.string().min(1), razorpay_payment_id: z.string().min(1), razorpay_signature: z.string().min(1) }), req.body);
             const r = await StoreCheckout.verify(uid(req), Number(req.params.id), b);
             res.status(r.status === 'paid' ? 200 : 409).json({ success: r.status === 'paid', message: r.message, data: r });
         } catch (e) { hubError(e, res, next); }

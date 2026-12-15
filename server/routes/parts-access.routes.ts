@@ -23,11 +23,14 @@ import logger from '../lib/logger';
 const paiseToRupees = (p: number) => Math.round(p) / 100;
 const rupeesToPaise = (r: number) => Math.round(r * 100);
 
-const verifySchema = z.object({
-    razorpay_order_id: z.string().trim().min(4),
-    razorpay_payment_id: z.string().trim().min(4),
-    razorpay_signature: z.string().trim().min(4),
-});
+const verifySchema = z.union([
+    z.object({ cf_order_id: z.string().regex(/^app_[a-z]+_[a-z0-9]+$/) }),
+    z.object({
+        razorpay_order_id: z.string().trim().min(4),
+        razorpay_payment_id: z.string().trim().min(4),
+        razorpay_signature: z.string().trim().min(4),
+    }),
+]);
 const drawSchema = z.object({
     amountRupees: z.number().positive().max(100_000),
     entryType: z.enum(['drawn_warranty', 'drawn_shortage', 'drawn_damage', 'adjustment']),
@@ -86,7 +89,8 @@ export function registerPartsAccessRoutes(app: Express) {
             const employeeId = (req as any).partner?.partnerId as number;
             const [emp] = await db.select().from(employees).where(eq(employees.id, employeeId)).limit(1);
             if (!emp) return res.status(404).json({ success: false, message: 'Technician not found' });
-            const order = await PartsAccessService.initiatePayment(emp);
+            const { AppPay } = await import('../services/app-pay.service');
+            const order = await PartsAccessService.initiatePayment(emp, { cashfree: AppPay.useCashfree(req, 'app_parts') });
             res.json({
                 success: true,
                 message: order.isTopUp
@@ -105,7 +109,25 @@ export function registerPartsAccessRoutes(app: Express) {
         async (req: Request, res: Response, next: NextFunction) => {
             try {
                 const employeeId = (req as any).partner?.partnerId as number;
-                const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body as z.infer<typeof verifySchema>;
+                if ('cf_order_id' in req.body) {
+                    // Cashfree: the deposit must be the caller's; settled only if Cashfree says paid.
+                    const cfOrderId = String(req.body.cf_order_id);
+                    const [dep] = await db.select().from(partnerDeposits).where(eq(partnerDeposits.razorpayOrderId, cfOrderId)).limit(1);
+                    if (!dep) return res.status(404).json({ success: false, message: 'Deposit not found' });
+                    if (dep.employeeId !== employeeId) return res.status(403).json({ success: false, message: 'This deposit is not yours' });
+                    const { AppPay } = await import('../services/app-pay.service');
+                    const s = await AppPay.settle(cfOrderId);
+                    if (!s) return res.status(409).json({ success: false, code: 'PENDING', message: 'We have not received this payment yet. If money left your account, it will show here within a few minutes.' });
+                    const result = await PartsAccessService.applyCapture({ razorpayOrderId: cfOrderId, razorpayPaymentId: s.paymentId, depositId: dep.id, amountPaise: s.amountPaise });
+                    return res.json({
+                        success: true,
+                        message: result.applied
+                            ? 'Deposit received. UniteFix will review and enable your spare-parts access shortly.'
+                            : 'Deposit already recorded.',
+                        data: statusView(await PartsAccessService.status(employeeId)),
+                    });
+                }
+                const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body as { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
 
                 const secret = process.env.RAZORPAY_KEY_SECRET;
                 if (!secret) return res.status(500).json({ success: false, message: 'Payment verification not configured' });

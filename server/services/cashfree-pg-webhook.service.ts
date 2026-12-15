@@ -15,6 +15,7 @@ import { db } from '../db';
 import { partnerPayLinks, serviceRequests, travelTrips } from '@shared/schema';
 import logger from '../lib/logger';
 import { CashfreePg } from './cashfree-pg.service';
+import { CF_APP_ORDER } from './app-pay.service';
 
 export class CashfreePgWebhook {
     static async handle(event: any): Promise<string> {
@@ -23,6 +24,11 @@ export class CashfreePgWebhook {
         if (type === 'PAYMENT_LINK_EVENT') return this.linkEvent(String(data.link_id ?? ''));
         if (type === 'PAYMENT_SUCCESS_WEBHOOK') {
             const orderId = String(data?.order?.order_id ?? '');
+            if (CF_APP_ORDER.test(orderId)) {
+                const { AppPay } = await import('./app-pay.service');
+                const s = await AppPay.settle(orderId);
+                return `app order ${orderId}: ${s ? 'settled' : 'not paid yet'}`;
+            }
             const { PartnerPayLinkService } = await import('./partner-pay-links.service');
             const r = await PartnerPayLinkService.applyCashfreeOrder(orderId);
             return r.handled ? `pay link order ${orderId}: ${r.paid ? 'applied' : 'not paid yet'}` : `order ${orderId} is not a pay-link order`;
@@ -131,6 +137,10 @@ export class CashfreePgWebhook {
                 if (/processed|failed/.test(res)) changed++;
             } catch (e: any) { logger.warn(`[CASHFREE_PG] sweep: refund ${r.refund_id} not checked: ${e?.message}`); }
         }
+        // App payments whose app closed before it could confirm, and whose webhook never came.
+        const { AppPay } = await import('./app-pay.service');
+        const app = await AppPay.sweep();
+        checked += app.checked; changed += app.settled;
         if (changed) logger.info(`[CASHFREE_PG] sweep applied ${changed} of ${checked} open Cashfree payment(s)`);
         return { checked, changed };
     }

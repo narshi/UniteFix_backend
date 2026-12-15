@@ -2332,8 +2332,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
         try {
           const keyId = process.env.RAZORPAY_KEY_ID;
           const keySecret = process.env.RAZORPAY_KEY_SECRET;
+          const { AppPay } = await import('./services/app-pay.service');
 
-          if (keyId && keySecret) {
+          if (AppPay.useCashfree(req, 'app_bookings')) {
+            // App 1.0.42+ with Cashfree on: the same order, at Cashfree (recorded by AppPay).
+            const cashfree = await AppPay.createOrder({
+              kind: 'booking', amountPaise: Math.round(dueNow * 100), customer: { id: req.user!.userId }, link: { serviceRequestId: service.id },
+              notes: { service_request_id: service.id.toString(), customer_id: req.user!.userId.toString(), payment_type: 'booking_charge',
+                ...(pricingSnapshot.prepaid ? { prepaid: 'full_amount' } : {}) },
+            });
+            paymentInfo = { provider: 'cashfree', cashfree, amount: dueNow, prepaid: !!pricingSnapshot.prepaid, currency: 'INR' } as any;
+            logger.info(`[BOOKING] Cashfree order ${cashfree.orderId} created for service ${service.id}, amount: ₹${dueNow}`);
+          } else if (keyId && keySecret) {
             const Razorpay = (await import('razorpay')).default;
             const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
 

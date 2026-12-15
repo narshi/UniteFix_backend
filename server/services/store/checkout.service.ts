@@ -28,6 +28,8 @@ import { StorePricing, MAX_LINES, type QuoteItem, type QuoteLine } from './prici
 import { StoreInventory } from './inventory.service';
 import { StoreCart } from './cart.service';
 import { StoreParcels } from './parcels.service';
+import { AppPay, CF_APP_ORDER } from '../app-pay.service';
+import { CashfreePg } from '../cashfree-pg.service';
 import logger from '../../lib/logger';
 
 const r2 = (p: number) => Math.round(p) / 100;
@@ -84,7 +86,7 @@ export class StoreCheckout {
     }
 
     /** Start paying. Same Idempotency-Key, same checkout: a retried tap never charges twice. */
-    static async start(userId: number, input: StartInput, idempotencyKey?: string | null) {
+    static async start(userId: number, input: StartInput, idempotencyKey?: string | null, opts: { cashfree?: boolean } = {}) {
         const ship = this.validShip(input.shipTo);
         await StoreParcels.checkDestination(ship.pincode, ship.stateCode);
         const key = idempotencyKey?.trim() || null;
@@ -125,8 +127,15 @@ export class StoreCheckout {
 
         if (checkout.status === 'paid') return this.payload(checkout, replay);
         if (checkout.status !== 'pending') throw new HubError('This checkout has ended. Start again.', 'CHECKOUT_ENDED', 409);
-        const ready = await this.ensureGatewayOrder(checkout);
+        const ready = await this.ensureGatewayOrder(checkout, !!opts.cashfree);
         if (!replay) logger.info(`[STORE] Checkout #${ready.id} by user #${userId}: ₹${r2(ready.amountPaise)}, ${(ready.lines as any[]).length} line(s), held ${holdMin} min`);
+        // A Cashfree order: the app pays with its session (asked for again on a replay).
+        if (ready.razorpayOrderId && CF_APP_ORDER.test(ready.razorpayOrderId)) {
+            const o = await CashfreePg.fetchOrder(ready.razorpayOrderId);
+            if (!o?.payment_session_id) throw new HubError('Could not start the payment. Try again.', 'GATEWAY', 502);
+            return { ...this.payload(ready, replay), payment: { provider: 'cashfree' as const, orderId: ready.razorpayOrderId, paymentSessionId: o.payment_session_id,
+                environment: CashfreePg.production() ? 'PRODUCTION' : 'SANDBOX', amountPaise: ready.amountPaise, currency: 'INR' } };
+        }
         return this.payload(ready, replay);
     }
 
@@ -141,8 +150,8 @@ export class StoreCheckout {
     }
 
     /** Create the Razorpay order once (a race keeps the first). On failure the stock goes back. */
-    private static async ensureGatewayOrder(c: Checkout): Promise<Checkout> {
-        if (c.razorpayOrderId || paymentsMocked()) return c;
+    private static async ensureGatewayOrder(c: Checkout, cashfree = false): Promise<Checkout> {
+        if (c.razorpayOrderId || (paymentsMocked() && !cashfree)) return c;
         const rzp = MarketplaceService.rzp();
         const fail = async (reason: string) => {
             await withTransaction(async (tx) => {
@@ -150,6 +159,23 @@ export class StoreCheckout {
                 await tx.update(marketCheckouts).set({ status: 'failed', failureReason: reason.slice(0, 300) }).where(and(eq(marketCheckouts.id, c.id), eq(marketCheckouts.status, 'pending')));
             });
         };
+        if (cashfree) {
+            try {
+                const cf = await AppPay.createOrder({
+                    kind: 'shop', amountPaise: c.amountPaise,
+                    customer: { id: c.userId, name: c.customerName, phone: c.customerPhone },
+                    notes: { payment_type: 'marketplace_order', market_checkout_id: String(c.id), customer_id: String(c.userId) },
+                });
+                const [won] = await db.update(marketCheckouts).set({ razorpayOrderId: cf.orderId }).where(and(eq(marketCheckouts.id, c.id), sql`${marketCheckouts.razorpayOrderId} IS NULL`)).returning();
+                if (won) return won;
+                const [now] = await db.select().from(marketCheckouts).where(eq(marketCheckouts.id, c.id)).limit(1);
+                return now;
+            } catch (e: any) {
+                logger.error(`[STORE] Cashfree order for checkout #${c.id} failed: ${e?.message}`);
+                await fail(`gateway: ${e?.message ?? 'error'}`);
+                throw new HubError('Could not start the payment. Try again.', 'GATEWAY', 502);
+            }
+        }
         if (!rzp) { await fail('payments not configured'); throw new HubError('Online payment is not available right now. Try again later.', 'PAYMENTS_OFF', 503); }
         try {
             const ro: any = await rzp.orders.create({ amount: c.amountPaise, currency: 'INR', receipt: `mkt_${c.id}`, notes: { payment_type: 'marketplace_order', market_checkout_id: String(c.id), customer_id: String(c.userId) } });
@@ -176,7 +202,15 @@ export class StoreCheckout {
     }
 
     /** The app's call after Razorpay's success callback. */
-    static async verify(userId: number, checkoutId: number, b: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) {
+    static async verify(userId: number, checkoutId: number, b: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string } | { cf_order_id: string }) {
+        if ('cf_order_id' in b) {
+            // Cashfree: no signature; the order is asked about and only a paid one settles.
+            const [c] = await db.select().from(marketCheckouts).where(and(eq(marketCheckouts.id, checkoutId), eq(marketCheckouts.userId, userId))).limit(1);
+            if (!c || c.razorpayOrderId !== b.cf_order_id) throw new HubError('Checkout not found', 'NOT_FOUND', 404);
+            const s = await AppPay.settle(b.cf_order_id);
+            if (!s) throw new HubError('We have not received this payment yet. If money left your account, your order will appear within a few minutes.', 'PENDING', 409);
+            return this.result(await MarketplaceService.applyCapture({ checkoutId, razorpayOrderId: s.orderId, razorpayPaymentId: s.paymentId, amountPaise: s.amountPaise, userId }));
+        }
         if (!MarketplaceService.verifySignature(b.razorpay_order_id, b.razorpay_payment_id, b.razorpay_signature)) throw new HubError('Payment could not be verified.', 'BAD_SIGNATURE', 400);
         return this.result(await MarketplaceService.applyCapture({ checkoutId, razorpayOrderId: b.razorpay_order_id, razorpayPaymentId: b.razorpay_payment_id, userId }));
     }
@@ -237,6 +271,8 @@ export class StoreCheckout {
         const rows = await db.select().from(marketCheckouts).where(and(
             inArray(marketCheckouts.status, ['pending', 'expired', 'superseded', 'abandoned']),
             sql`${marketCheckouts.razorpayOrderId} IS NOT NULL`,
+            // Cashfree orders (app_...) are settled by the Cashfree sweep (AppPay.sweep).
+            sql`${marketCheckouts.razorpayOrderId} NOT LIKE 'app\\_%'`,
             sql`${marketCheckouts.createdAt} > NOW() - INTERVAL '48 hours'`,
             sql`${marketCheckouts.createdAt} < NOW() - INTERVAL '3 minutes'`,
         )).orderBy(desc(marketCheckouts.createdAt)).limit(100);

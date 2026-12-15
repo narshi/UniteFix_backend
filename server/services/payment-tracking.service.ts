@@ -149,13 +149,16 @@ export class PaymentTrackingService {
 
         try {
             // Create refund in Razorpay
-            const razorpayRefund = await razorpay.payments.refund(data.razorpayPaymentId, {
-                amount: data.amount,
-                notes: {
-                    reason: data.reason || 'Customer return approved',
-                    return_request_id: data.returnRequestId.toString(),
-                },
-            });
+            const razorpayRefund: any = data.razorpayPaymentId.startsWith('cfpay_')
+                ? await (await import('./payment.service')).PaymentService.refundAtGateway(data.razorpayPaymentId, null, data.amount,
+                    data.reason || 'Customer return approved', `ret${data.returnRequestId}`)
+                : await razorpay.payments.refund(data.razorpayPaymentId, {
+                    amount: data.amount,
+                    notes: {
+                        reason: data.reason || 'Customer return approved',
+                        return_request_id: data.returnRequestId.toString(),
+                    },
+                });
 
             // Find the original payment transaction
             const [originalTx] = await db.select()

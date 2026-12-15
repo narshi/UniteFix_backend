@@ -129,7 +129,7 @@ export class PartsAccessService {
      * the app opens. The amount is what is MISSING — required minus what is
      * still held — so a partially drawn deposit tops up to full, never over.
      */
-    static async initiatePayment(employee: typeof employees.$inferSelect) {
+    static async initiatePayment(employee: typeof employees.$inferSelect, opts: { cashfree?: boolean } = {}) {
         if (employee.partsDepositWaived) {
             throw new PartsAccessError('Spare-parts access on this account is managed by UniteFix; no deposit is needed.', 'WAIVED');
         }
@@ -160,6 +160,25 @@ export class PartsAccessService {
             const [user] = await tx.select({ username: users.username, email: users.email, phone: users.phone })
                 .from(users).where(eq(users.id, employee.userId)).limit(1);
 
+            if (opts.cashfree) {
+                // Cashfree (app 1.0.42+, app_parts on). Not linked by id in the order row: this
+                // transaction has not committed; the notes carry the deposit.
+                const { AppPay } = await import('./app-pay.service');
+                const cf = await AppPay.createOrder({
+                    kind: 'parts', amountPaise,
+                    customer: { id: employee.userId, name: employee.fullName ?? user?.username ?? null, phone: user?.phone ?? null, email: user?.email ?? null },
+                    notes: { payment_type: 'parts_deposit', partner_deposit_id: String(deposit.id), employee_id: String(employee.id) },
+                });
+                await tx.update(partnerDeposits).set({
+                    razorpayOrderId: cf.orderId, status: deposit.paidPaise > 0 ? deposit.status : 'pending_payment', updatedAt: new Date(),
+                }).where(eq(partnerDeposits.id, deposit.id));
+                logger.info(`[DEPOSIT] Cashfree order ${cf.orderId} for employee #${employee.id}: ${amountPaise} paise`);
+                return {
+                    depositId: deposit.id, razorpayOrderId: cf.orderId, razorpayKeyId: null as string | null, cashfree: cf as typeof cf | undefined,
+                    amountPaise, isTopUp: deposit.paidPaise > 0,
+                    customer: { name: employee.fullName ?? user?.username ?? null, email: user?.email ?? null, phone: user?.phone ?? null },
+                };
+            }
             const razorpay = await this.rzp();
             const order = await razorpay.orders.create({
                 amount: amountPaise,
@@ -180,7 +199,8 @@ export class PartsAccessService {
             return {
                 depositId: deposit.id,
                 razorpayOrderId: order.id,
-                razorpayKeyId: await this.razorpayKeyId(),
+                razorpayKeyId: await this.razorpayKeyId() as string | null,
+                cashfree: undefined,
                 amountPaise,
                 isTopUp: deposit.paidPaise > 0,
                 customer: { name: employee.fullName ?? user?.username ?? null, email: user?.email ?? null, phone: user?.phone ?? null },

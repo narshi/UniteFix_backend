@@ -44,6 +44,7 @@ import { SparePartsService } from './spare-parts.service';
 import { NotificationService } from './notification.service';
 import { TaxDocumentService } from './tax-documents.service';
 import logger from '../lib/logger';
+import { AppPay, type CashfreeCheckout } from './app-pay.service';
 
 export type B2bStatus = 'draft' | 'placed' | 'paid' | 'confirmed' | 'packed' | 'dispatched' | 'delivered' | 'cancelled' | 'returned';
 
@@ -146,6 +147,8 @@ export class B2bOrderService {
         deliveryAddress?: Record<string, unknown> | null;
         deliveryContact?: Record<string, unknown> | null;
         notes?: string | null;
+        /** The app can pay with Cashfree and app_b2b is on (AppPay.useCashfree). */
+        cashfree?: boolean;
     }) {
         const q = await this.quote(input.items);
         const bp = await BusinessPartnerService.byId(input.businessPartnerId);
@@ -195,7 +198,16 @@ export class B2bOrderService {
 
             // Prepaid: a Razorpay order for the app to open.
             let razorpay: { orderId: string; keyId: string } | null = null;
-            if (input.paymentMode === 'prepaid') {
+            let cashfree: CashfreeCheckout | null = null;
+            if (input.paymentMode === 'prepaid' && input.cashfree) {
+                // Not linked by id in the order row (this order is not committed yet): the notes carry it.
+                cashfree = await AppPay.createOrder({
+                    kind: 'btob', amountPaise: q.totalPaise,
+                    customer: { id: `bp${bp.id}`, name: bp.contactName ?? bp.displayName, phone: bp.contactPhone, email: bp.contactEmail },
+                    notes: { payment_type: 'b2b_order', b2b_order_id: String(order.id), business_partner_id: String(bp.id) },
+                });
+                await tx.update(b2bOrders).set({ razorpayOrderId: cashfree.orderId, updatedAt: new Date() }).where(eq(b2bOrders.id, order.id));
+            } else if (input.paymentMode === 'prepaid') {
                 const rzp = await this.rzp();
                 const ro = await rzp.orders.create({
                     amount: q.totalPaise, currency: 'INR',
@@ -207,7 +219,7 @@ export class B2bOrderService {
             }
 
             logger.info(`[B2B] ${orderCode} placed by ${bp.partnerCode}: ${q.lines.length} line(s), ${q.totalPaise} paise, ${input.paymentMode}`);
-            return { order: { ...order, razorpayOrderId: razorpay?.orderId ?? null }, quote: q, razorpay };
+            return { order: { ...order, razorpayOrderId: razorpay?.orderId ?? cashfree?.orderId ?? null }, quote: q, razorpay, cashfree };
         });
     }
 
@@ -329,8 +341,13 @@ export class B2bOrderService {
                 if (order.paymentMode === 'prepaid' && order.paymentStatus === 'paid' && order.razorpayPaymentId) {
                     // Money goes back the way it came.
                     try {
-                        const rzp = await this.rzp();
-                        await rzp.payments.refund(order.razorpayPaymentId, { amount: order.totalPaise, notes: { reason: 'b2b_order_cancelled', order: order.orderCode } } as any);
+                        if (order.razorpayPaymentId.startsWith('cfpay_')) {
+                            const { PaymentService } = await import('./payment.service');
+                            await PaymentService.refundAtGateway(order.razorpayPaymentId, order.razorpayOrderId ?? null, order.totalPaise, 'b2b_order_cancelled', `b2b${order.id}`);
+                        } else {
+                            const rzp = await this.rzp();
+                            await rzp.payments.refund(order.razorpayPaymentId, { amount: order.totalPaise, notes: { reason: 'b2b_order_cancelled', order: order.orderCode } } as any);
+                        }
                         patch.paymentStatus = 'refunded';
                         await BusinessPartnerService.appendLedger(tx as any, {
                             businessPartnerId: order.businessPartnerId, entryType: 'refund', amountPaise: order.totalPaise, b2bOrderId: order.id,

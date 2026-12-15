@@ -14,7 +14,9 @@
 import Razorpay from "razorpay";
 import crypto from "crypto";
 import { db } from "../db";
-import { sql, eq, and, desc } from "drizzle-orm";
+import { sql, eq, and, desc, isNotNull } from "drizzle-orm";
+import type { Request } from "express";
+import { AppPay, type CashfreeCheckout } from "./app-pay.service";
 import { paymentTransactions, invoices, serviceRequests } from "@shared/schema";
 import { BillingEngine } from "./billing-engine";
 import { configService } from "./config.service";
@@ -87,8 +89,10 @@ export class PaymentService {
      */
     static async createBookingOrder(
         serviceRequestId: number,
-        customerId: number
-    ): Promise<{ orderId: string; amount: number; currency: string }> {
+        customerId: number,
+        /** The app's request: a Cashfree order when it can pay with Cashfree and app_bookings is on. */
+        req?: Pick<Request, 'get'> | null,
+    ): Promise<{ orderId: string; amount: number; currency: string; cashfree?: CashfreeCheckout }> {
         // What this booking owes now, frozen on it at creation: the category's
         // booking fee, or the full price when that fee is 0 (prepaid). The
         // platform default is only the fallback for a booking with no snapshot.
@@ -108,10 +112,17 @@ export class PaymentService {
             };
         }
 
-        const razorpay = await this.getRazorpayInstance();
         // Whole paise. Razorpay rejects a non-integer amount, and rupees × 100 is
         // not always whole in floating point (1234.57 × 100 = 123457.00000000001).
         const amount = Math.round(parsedAmount * 100);
+        if (AppPay.useCashfree(req, 'app_bookings')) {
+            const cashfree = await AppPay.createOrder({
+                kind: 'booking', amountPaise: amount, customer: { id: customerId }, link: { serviceRequestId },
+                notes: { service_request_id: serviceRequestId.toString(), customer_id: customerId.toString(), payment_type: 'booking_charge' },
+            });
+            return { orderId: cashfree.orderId, amount: amount / 100, currency: 'INR', cashfree };
+        }
+        const razorpay = await this.getRazorpayInstance();
 
         // Create Razorpay order
         const order = await razorpay.orders.create({
@@ -149,16 +160,26 @@ export class PaymentService {
      */
     static async createFinalPaymentOrder(
         serviceRequestId: number,
-        serviceCharge: number
-    ): Promise<{ orderId: string; amount: number; invoice: any }> {
-        const razorpay = await this.getRazorpayInstance();
-
+        serviceCharge: number,
+        /** The app's request: a Cashfree order when it can pay with Cashfree and app_bookings is on. */
+        req?: Pick<Request, 'get'> | null,
+    ): Promise<{ orderId: string; amount: number; invoice: any; cashfree?: CashfreeCheckout }> {
         // Calculate invoice
         const invoice = await this.calculateInvoice(serviceRequestId, serviceCharge);
         // Whole paise — see createBookingOrder. A bill with paise in it (parts
         // GST is rounded to two decimals) used to send Razorpay a fraction, which
         // it refuses, so that customer could not pay online at all.
         const amountDuePaise = Math.round(invoice.amountDue * 100);
+        if (AppPay.useCashfree(req, 'app_bookings')) {
+            const [sr] = await db.select({ userId: serviceRequests.userId }).from(serviceRequests).where(eq(serviceRequests.id, serviceRequestId)).limit(1);
+            const cashfree = await AppPay.createOrder({
+                kind: 'final', amountPaise: amountDuePaise, customer: { id: sr?.userId ?? 0 }, link: { serviceRequestId },
+                notes: { service_request_id: serviceRequestId.toString(), payment_type: 'final_payment', booking_charge: invoice.bookingCharge.toString(),
+                    service_charge: invoice.serviceCharge.toString(), gst: invoice.gstAmount.toString() },
+            });
+            return { orderId: cashfree.orderId, amount: invoice.amountDue, invoice, cashfree };
+        }
+        const razorpay = await this.getRazorpayInstance();
 
         // Create Razorpay order for amount due
         const order = await razorpay.orders.create({
@@ -890,15 +911,29 @@ export class PaymentService {
      * refund id we make; anything else is a Razorpay payment.
      */
     private static async gatewayRefund(serviceRequestId: number, paymentId: string, orderId: string | null, amountPaise: number, reason: string): Promise<{ id: string }> {
+        return this.refundAtGateway(paymentId, orderId, amountPaise, reason, `sr${serviceRequestId}`, { service_request_id: serviceRequestId.toString() });
+    }
+
+    /**
+     * Refund at whichever gateway took the payment; for any flow. A Cashfree
+     * payment (cfpay_...) is refunded by its order; when the caller does not
+     * know the order it is looked up from the capture row.
+     */
+    static async refundAtGateway(paymentId: string, orderId: string | null, amountPaise: number, reason: string, tag: string, notes: Record<string, string> = {}): Promise<{ id: string }> {
         const { CashfreePg } = await import('./cashfree-pg.service');
         if (CashfreePg.isCfPayment(paymentId)) {
+            if (!orderId) {
+                const [cap] = await db.select({ o: paymentTransactions.razorpayOrderId }).from(paymentTransactions)
+                    .where(and(eq(paymentTransactions.razorpayPaymentId, paymentId), isNotNull(paymentTransactions.razorpayOrderId))).limit(1);
+                orderId = cap?.o ?? null;
+            }
             if (!orderId) throw new Error(`Cashfree payment ${paymentId} has no order on record; refund it from the Cashfree dashboard.`);
-            const refundId = CashfreePg.newRefundId(`sr${serviceRequestId}`);
+            const refundId = CashfreePg.newRefundId(tag);
             await CashfreePg.refund(orderId, refundId, amountPaise, reason);
             return { id: refundId };
         }
         const razorpay = await this.getRazorpayInstance();
-        const r: any = await razorpay.payments.refund(paymentId, { amount: amountPaise, notes: { service_request_id: serviceRequestId.toString(), reason } });
+        const r: any = await razorpay.payments.refund(paymentId, { amount: amountPaise, notes: { ...notes, reason } } as any);
         return { id: r.id };
     }
 

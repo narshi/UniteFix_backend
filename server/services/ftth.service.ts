@@ -428,6 +428,8 @@ export class FtthService {
         selectedAddonIds?: number[];
         /** The signed-in customer paying: may track this recharge later. */
         paidByUserId?: number | null;
+        /** The app can pay with Cashfree and app_ftth is on (AppPay.useCashfree). */
+        cashfree?: boolean;
     }) {
         const { connection, plan, customer } = params;
         const quote = await this.quote(plan, connection.operatorId, params.selectedAddonIds ?? []);
@@ -460,6 +462,25 @@ export class FtthService {
         // the row now: left "created", it blocked every retry on this
         // connection with "already in progress" until the sweep ran.
         let order: any;
+        if (params.cashfree) {
+            // Cashfree: AppPay records the order_created row (with the recharge link) itself.
+            let cf;
+            try {
+                const { AppPay } = await import('./app-pay.service');
+                cf = await AppPay.createOrder({
+                    kind: 'ftth', amountPaise: quote.totalPaise, link: { ftthRechargeId: recharge.id },
+                    customer: { id: params.paidByUserId ?? connection.userId ?? `c${connection.id}`, name: customer.name, phone: customer.phone, email: customer.email },
+                    notes: { payment_type: 'ftth_recharge', ftth_recharge_id: String(recharge.id), ftth_connection_id: String(connection.id) },
+                });
+            } catch (e: any) {
+                await this.markFailed({ rechargeId: recharge.id, reason: `Payment order not created: ${String(e?.message ?? e).slice(0, 150)}` });
+                throw e;
+            }
+            await db.update(ftthRecharges)
+                .set({ razorpayOrderId: cf.orderId, status: 'pending', updatedAt: new Date() })
+                .where(eq(ftthRecharges.id, recharge.id));
+            return { rechargeId: recharge.id, razorpayOrderId: cf.orderId, razorpayKeyId: null as string | null, cashfree: cf, amountPaise: quote.totalPaise, quote, customer };
+        }
         try {
             const razorpay = await this.getRazorpay();
             order = await razorpay.orders.create({
@@ -496,7 +517,8 @@ export class FtthService {
         return {
             rechargeId: recharge.id,
             razorpayOrderId: order.id,
-            razorpayKeyId: await this.razorpayKeyId(),
+            razorpayKeyId: await this.razorpayKeyId() as string | null,
+            cashfree: undefined as import('./app-pay.service').CashfreeCheckout | undefined,
             amountPaise: quote.totalPaise,
             quote,
             customer,

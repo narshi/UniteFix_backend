@@ -29,11 +29,14 @@ const placeSchema = z.object({
     deliveryContact: z.record(z.string(), z.unknown()).optional().nullable(),
     notes: z.string().trim().max(500).optional().nullable(),
 });
-const verifySchema = z.object({
-    razorpay_order_id: z.string().trim().min(4),
-    razorpay_payment_id: z.string().trim().min(4),
-    razorpay_signature: z.string().trim().min(4),
-});
+const verifySchema = z.union([
+    z.object({ cf_order_id: z.string().regex(/^app_[a-z]+_[a-z0-9]+$/) }),
+    z.object({
+        razorpay_order_id: z.string().trim().min(4),
+        razorpay_payment_id: z.string().trim().min(4),
+        razorpay_signature: z.string().trim().min(4),
+    }),
+]);
 const transitionSchema = z.object({
     reason: z.string().trim().max(500).optional(),
     courier: z.string().trim().max(80).optional(),
@@ -138,7 +141,8 @@ export function registerB2bOrderRoutes(app: Express) {
         try {
             const ctx = (req as any).businessPartner as { id: number };
             const b = req.body as z.infer<typeof placeSchema>;
-            const r = await B2bOrderService.place({ businessPartnerId: ctx.id, ...b });
+            const { AppPay } = await import('../services/app-pay.service');
+            const r = await B2bOrderService.place({ businessPartnerId: ctx.id, ...b, cashfree: AppPay.useCashfree(req, 'app_b2b') });
             const d = await B2bOrderService.detail(r.order.id);
             res.status(201).json({
                 success: true,
@@ -148,6 +152,7 @@ export function registerB2bOrderRoutes(app: Express) {
                 data: {
                     order: orderView(d!),
                     razorpay: r.razorpay ? { orderId: r.razorpay.orderId, keyId: r.razorpay.keyId, amount: paiseToRupees(r.order.totalPaise) } : null,
+                    ...(r.cashfree ? { cashfree: { ...r.cashfree, amount: paiseToRupees(r.order.totalPaise) } } : {}),
                 },
             });
         } catch (error) { mapErr(error, res, next); }
@@ -156,7 +161,21 @@ export function registerB2bOrderRoutes(app: Express) {
     app.post('/api/b2b/orders/:id/verify-payment', authenticateBusinessPartner, validateBody(verifySchema), async (req: Request, res: Response, next: NextFunction) => {
         try {
             const ctx = (req as any).businessPartner as { id: number };
-            const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body as z.infer<typeof verifySchema>;
+            if ('cf_order_id' in req.body) {
+                // Cashfree: the order must be this partner's; it settles only if Cashfree says paid
+                // (through the capture path, which records the payment and applies it).
+                const cfOrderId = String(req.body.cf_order_id);
+                const [order] = await db.select().from(b2bOrders).where(and(eq(b2bOrders.id, Number(req.params.id)), eq(b2bOrders.businessPartnerId, ctx.id))).limit(1);
+                if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
+                if (order.razorpayOrderId !== cfOrderId) return res.status(400).json({ success: false, message: 'That payment is for a different order' });
+                const { AppPay } = await import('../services/app-pay.service');
+                const s = await AppPay.settle(cfOrderId);
+                if (!s) return res.status(409).json({ success: false, code: 'PENDING', message: 'We have not received this payment yet. If money left your account, it will show here within a few minutes.' });
+                await B2bOrderService.applyCapture({ razorpayOrderId: cfOrderId, razorpayPaymentId: s.paymentId, orderId: order.id, amountPaise: s.amountPaise });
+                const d = await B2bOrderService.detail(order.id);
+                return res.json({ success: true, message: 'Payment received.', data: orderView(d!) });
+            }
+            const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body as { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
             const secret = process.env.RAZORPAY_KEY_SECRET;
             if (!secret) return res.status(500).json({ success: false, message: 'Payment verification not configured' });
             const expected = crypto.createHmac('sha256', secret).update(`${razorpay_order_id}|${razorpay_payment_id}`).digest('hex');
@@ -195,6 +214,19 @@ export function registerB2bOrderRoutes(app: Express) {
             if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
             if (order.paymentMode !== 'prepaid' || order.paymentStatus === 'paid' || order.status !== 'placed' || !order.razorpayOrderId) {
                 return res.status(409).json({ success: false, message: 'This order has nothing left to pay.' });
+            }
+            const { AppPay, CF_APP_ORDER } = await import('../services/app-pay.service');
+            if (CF_APP_ORDER.test(order.razorpayOrderId)) {
+                // A Cashfree order: re-opened with its session (paid already → settled now instead).
+                if (!/cashfree/i.test(String(req.get('x-pay-providers') ?? ''))) {
+                    return res.status(409).json({ success: false, message: 'Update the UniteFix app to pay for this order.' });
+                }
+                if (await AppPay.settle(order.razorpayOrderId)) return res.status(409).json({ success: false, message: 'This order is already paid.' });
+                const { CashfreePg } = await import('../services/cashfree-pg.service');
+                const o = await CashfreePg.fetchOrder(order.razorpayOrderId);
+                if (o.order_status !== 'ACTIVE' || !o.payment_session_id) return res.status(409).json({ success: false, message: 'This payment has expired. Contact UniteFix.' });
+                return res.json({ success: true, data: { orderId: order.razorpayOrderId, keyId: null, amount: paiseToRupees(order.totalPaise),
+                    cashfree: { orderId: order.razorpayOrderId, paymentSessionId: o.payment_session_id, environment: CashfreePg.production() ? 'PRODUCTION' : 'SANDBOX' } } });
             }
             res.json({ success: true, data: { orderId: order.razorpayOrderId, keyId: await B2bOrderService.razorpayKeyId(), amount: paiseToRupees(order.totalPaise) } });
         } catch (error) { mapErr(error, res, next); }

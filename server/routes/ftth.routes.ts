@@ -238,11 +238,14 @@ const initiateSchema = z.object({
     addonIds: z.array(z.number().int().positive()).max(20).optional().default([]),
 });
 
-const verifySchema = z.object({
-    razorpay_order_id: z.string().trim().min(4),
-    razorpay_payment_id: z.string().trim().min(4),
-    razorpay_signature: z.string().trim().min(4),
-});
+const verifySchema = z.union([
+    z.object({ cf_order_id: z.string().regex(/^app_[a-z]+_[a-z0-9]+$/) }),
+    z.object({
+        razorpay_order_id: z.string().trim().min(4),
+        razorpay_payment_id: z.string().trim().min(4),
+        razorpay_signature: z.string().trim().min(4),
+    }),
+]);
 
 const assignIdSchema = z.object({
     ispConnectionId: z.string().trim().min(1).max(80),
@@ -2931,6 +2934,7 @@ export function registerFtthRoutes(app: Express) {
                     customer: { name: user?.username, email: user?.email, phone: user?.phone },
                     selectedAddonIds: addonIds ?? [],
                     paidByUserId: userId,
+                    cashfree: (await import('../services/app-pay.service')).AppPay.useCashfree(req, 'app_ftth'),
                 });
 
                 res.json({
@@ -2939,6 +2943,7 @@ export function registerFtthRoutes(app: Express) {
                         rechargeId: order.rechargeId,
                         razorpayOrderId: order.razorpayOrderId,
                         razorpayKeyId: order.razorpayKeyId,
+                        ...(order.cashfree ? { cashfree: order.cashfree } : {}),
                         amount: paiseToRupees(order.amountPaise),
                         breakdown: {
                             planPrice: paiseToRupees(order.quote.listPricePaise),
@@ -2983,8 +2988,24 @@ export function registerFtthRoutes(app: Express) {
         async (req: Request, res: Response, next: NextFunction) => {
             try {
                 const userId = (req as any).user.userId;
+                if ('cf_order_id' in req.body) {
+                    // Cashfree: the recharge must be the caller's; settled only if Cashfree says paid.
+                    const cfOrderId = String(req.body.cf_order_id);
+                    const [mine] = await db.select({ id: ftthRecharges.id, userId: ftthConnections.userId })
+                        .from(ftthRecharges).innerJoin(ftthConnections, eq(ftthConnections.id, ftthRecharges.connectionId))
+                        .where(eq(ftthRecharges.razorpayOrderId, cfOrderId)).limit(1);
+                    if (!mine) return res.status(404).json({ success: false, message: 'Recharge not found' });
+                    if (mine.userId !== userId) return res.status(403).json({ success: false, message: 'This recharge is not yours' });
+                    const { AppPay } = await import('../services/app-pay.service');
+                    const s = await AppPay.settle(cfOrderId);
+                    if (!s) return res.status(409).json({ success: false, code: 'PENDING', message: 'We have not received this payment yet. If money left your account, your recharge will show within a few minutes.' });
+                    const result = await FtthService.applyCapture({ razorpayOrderId: cfOrderId, razorpayPaymentId: s.paymentId, rechargeId: mine.id });
+                    const [now] = await db.select({ periodEnd: ftthRecharges.periodEnd, status: ftthRecharges.status }).from(ftthRecharges).where(eq(ftthRecharges.id, mine.id)).limit(1);
+                    return res.json({ success: true, message: result.applied ? 'Recharge successful' : 'Payment already recorded',
+                        data: { rechargeId: mine.id, validTill: now?.periodEnd, status: now?.status } });
+                }
                 const { razorpay_order_id, razorpay_payment_id, razorpay_signature } =
-                    req.body as z.infer<typeof verifySchema>;
+                    req.body as { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
 
                 const secret = process.env.RAZORPAY_KEY_SECRET;
                 if (!secret) {

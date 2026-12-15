@@ -9,6 +9,8 @@
  *                                                  call_links  (call-booking payment links)
  *                                                  travel_links (trip advance links)
  *                                                  pay_links   (partner pay-link web page)
+ *                                                  app_bookings, app_shop, app_b2b, app_ftth, app_parts
+ *                                                              (in the app, 1.0.42+; see app-pay.service.ts)
  *                                                Empty: everything stays on Razorpay. Remove a flow to fall back.
  *
  * Amounts at Cashfree are rupees (decimals), not paise. Nothing is marked paid
@@ -25,7 +27,9 @@ import crypto from 'crypto';
 import logger from '../lib/logger';
 import { publicAppUrl } from '../lib/public-url';
 
-export type CashfreeFlow = 'call_links' | 'travel_links' | 'pay_links';
+export type CashfreeFlow = 'call_links' | 'travel_links' | 'pay_links'
+    // Inside the app (app-pay.service.ts), only for apps that say they can (X-Pay-Providers: cashfree).
+    | 'app_bookings' | 'app_shop' | 'app_b2b' | 'app_ftth' | 'app_parts';
 
 const API_VERSION = process.env.CASHFREE_PG_API_VERSION || '2026-01-01';
 export const CF_PAYMENT_PREFIX = 'cfpay_';
@@ -162,7 +166,7 @@ export class CashfreePg {
 
     static async createOrder(p: {
         orderId: string; amountPaise: number; customer: { id: string; name?: string | null; phone?: string | null; email?: string | null };
-        returnUrl: string; note?: string; tags?: Record<string, string>; expiresAt?: Date;
+        returnUrl?: string; note?: string; tags?: Record<string, string>; expiresAt?: Date;
     }): Promise<CfOrder> {
         const notifyUrl = this.webhookUrl();
         return this.call<CfOrder>('POST', '/orders', {
@@ -175,7 +179,7 @@ export class CashfreePg {
                 ...(p.customer.name ? { customer_name: p.customer.name.slice(0, 100) } : {}),
                 ...(p.customer.email ? { customer_email: p.customer.email } : {}),
             },
-            order_meta: { return_url: p.returnUrl, ...(notifyUrl ? { notify_url: notifyUrl } : {}) },
+            order_meta: { ...(p.returnUrl ? { return_url: p.returnUrl } : {}), ...(notifyUrl ? { notify_url: notifyUrl } : {}) },
             ...(p.note ? { order_note: p.note.slice(0, 200) } : {}),
             ...(p.tags ? { order_tags: p.tags } : {}),
             ...(p.expiresAt ? { order_expiry_time: istIso(p.expiresAt) } : {}),

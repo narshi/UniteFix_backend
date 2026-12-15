@@ -424,6 +424,16 @@ export class MarketplaceService {
     static async refund(paymentId: string | null | undefined, amountPaise: number, note: string): Promise<{ status: string; reference: string | null }> {
         if (!paymentId || amountPaise <= 0) return { status: 'none', reference: null };
         if (paymentId.startsWith('pay_mock_')) return { status: 'initiated', reference: `rfnd_mock_${Date.now().toString(36)}` };
+        if (paymentId.startsWith('cfpay_')) {
+            try {
+                const { PaymentService } = await import('./payment.service');
+                const r = await PaymentService.refundAtGateway(paymentId, null, amountPaise, note, 'mkt');
+                return { status: 'initiated', reference: r.id };
+            } catch (e: any) {
+                logger.error(`[MARKET] Cashfree refund failed for ${paymentId}: ${e?.message}`);
+                return { status: 'failed', reference: null };
+            }
+        }
         const rzp = this.rzp();
         if (!rzp) return { status: 'manual', reference: null };
         try {

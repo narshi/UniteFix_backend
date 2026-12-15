@@ -110,7 +110,7 @@ export function registerPaymentRoutes(app: Express) {
                 .where(eq(serviceRequests.id, serviceRequest.id));
 
             // Create Razorpay order for booking charge
-            const order = await PaymentService.createBookingOrder(serviceRequest.id, customerId);
+            const order = await PaymentService.createBookingOrder(serviceRequest.id, customerId, req);
 
             res.json({
                 message: "Service created. Please complete booking payment.",
@@ -148,7 +148,7 @@ export function registerPaymentRoutes(app: Express) {
                 return res.status(400).json({ error: "Booking fee already paid" });
             }
 
-            const order = await PaymentService.createBookingOrder(booking.id, customerId);
+            const order = await PaymentService.createBookingOrder(booking.id, customerId, req);
 
             res.json({
                 message: "Booking payment order created",
@@ -218,7 +218,8 @@ export function registerPaymentRoutes(app: Express) {
                 // now reads the snapshot first — pass subtotal as serviceCharge for compatibility
                 const result = await PaymentService.createFinalPaymentOrder(
                     serviceId, 
-                    snapshot.subtotal // This is parts + labor from the snapshot
+                    snapshot.subtotal, // This is parts + labor from the snapshot
+                    req,
                 );
 
                 return res.json({
@@ -227,6 +228,7 @@ export function registerPaymentRoutes(app: Express) {
                         orderId: result.orderId,
                         amount: result.amount,
                         razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
+                        ...(result.cashfree ? { cashfree: result.cashfree } : {}),
                     },
                     invoice: result.invoice,
                 });
@@ -247,7 +249,7 @@ export function registerPaymentRoutes(app: Express) {
             }
 
             const amount = parseFloat(serviceCharge.service_amount);
-            const result = await PaymentService.createFinalPaymentOrder(serviceId, amount);
+            const result = await PaymentService.createFinalPaymentOrder(serviceId, amount, req);
 
             res.json({
                 message: "Final payment order created",
@@ -255,6 +257,7 @@ export function registerPaymentRoutes(app: Express) {
                     orderId: result.orderId,
                     amount: result.amount,
                     razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
+                    ...(result.cashfree ? { cashfree: result.cashfree } : {}),
                 },
                 invoice: result.invoice,
             });
@@ -850,7 +853,16 @@ export function registerPaymentRoutes(app: Express) {
      */
     app.post("/api/payments/verify", authenticateToken as any, async (req: Request, res: Response) => {
         try {
-            const { razorpay_payment_id, razorpay_order_id, razorpay_signature } = req.body;
+            let { razorpay_payment_id, razorpay_order_id, razorpay_signature } = req.body;
+            // App 1.0.42+ paying through Cashfree sends { cf_order_id }: the order is fetched
+            // from Cashfree and settled (app-pay.service.ts); then the same path as Razorpay.
+            let viaCashfree = false;
+            if (typeof req.body?.cf_order_id === 'string') {
+                const { AppPay } = await import('../services/app-pay.service');
+                const v = await AppPay.verified(req.body, () => false);
+                if (!v.ok) return res.status(v.code === 'PENDING' ? 409 : 400).json({ success: false, code: v.code, message: v.message });
+                razorpay_order_id = v.orderId; razorpay_payment_id = v.paymentId; razorpay_signature = 'cashfree'; viaCashfree = true;
+            }
 
             if (!razorpay_payment_id || !razorpay_order_id || !razorpay_signature) {
                 return res.status(400).json({
@@ -859,7 +871,7 @@ export function registerPaymentRoutes(app: Express) {
                 });
             }
 
-            if (razorpay_payment_id !== 'zero_amount') {
+            if (razorpay_payment_id !== 'zero_amount' && !viaCashfree) {
                 // Verify signature using HMAC SHA256
                 const secret = process.env.RAZORPAY_KEY_SECRET;
                 if (!secret) {
