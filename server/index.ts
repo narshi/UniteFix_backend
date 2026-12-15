@@ -28,7 +28,9 @@ app.set('trust proxy', 1);
 
 // Security headers — CSP enabled in production, disabled in dev (Vite needs inline scripts)
 app.use(helmet({
-  contentSecurityPolicy: isProduction
+  // CSP_FORCE=1 applies the production policy on a local test server too (the
+  // Cashfree checkout test), minus upgrade-insecure-requests, which would break http://127.0.0.1.
+  contentSecurityPolicy: isProduction || process.env.CSP_FORCE === '1'
     ? {
       useDefaults: true,
       directives: {
@@ -48,6 +50,10 @@ app.use(helmet({
         'frame-src': ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://*.cashfree.com', 'https://www.instagram.com', 'https://www.youtube-nocookie.com', 'https://www.youtube.com', 'https://player.vimeo.com', 'https://www.google.com', 'https://recaptcha.google.com', 'https://*.firebaseapp.com'],
         // Short clips photographers upload play from Cloudinary.
         'media-src': ["'self'", 'https://res.cloudinary.com', 'data:', 'blob:'],
+        // Cashfree's checkout hands the page over to Cashfree by submitting a form there:
+        // helmet's default form-action 'self' silently blocked it, so Pay did nothing.
+        'form-action': ["'self'", 'https://*.cashfree.com'],
+        ...(isProduction ? {} : { 'upgrade-insecure-requests': null }),
         'connect-src': ["'self'", 'https://api.razorpay.com', 'https://lumberjack.razorpay.com', 'https://*.cashfree.com', 'https://identitytoolkit.googleapis.com', 'https://securetoken.googleapis.com', 'https://www.googleapis.com', 'https://www.google.com'],
       },
     }

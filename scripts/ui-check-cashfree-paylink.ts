@@ -5,7 +5,8 @@
  * Cashfree, not by the browser.
  *
  *   1. npm run build
- *   2. server on 3058 with CASHFREE_PG_FLOWS=pay_links and sandbox CASHFREE_PG_* keys
+ *   2. server on 3058 with CASHFREE_PG_FLOWS=pay_links, sandbox CASHFREE_PG_* keys and
+ *      CSP_FORCE=1 (the production security policy: it once blocked the hand-over to Cashfree)
  *   3. UI_BASE=http://127.0.0.1:3058 npx tsx scripts/ui-check-cashfree-paylink.ts
  *
  * Test rows are removed at the end.
