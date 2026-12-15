@@ -21,8 +21,8 @@ import { Button } from "@/components/ui/button";
 import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, Star, Lock, Wallet, Briefcase, Banknote } from "lucide-react";
-import { format } from "date-fns";
+import { ArrowLeft, Star, Lock, Wallet, Briefcase, Banknote, UserPlus, Building2, ShieldCheck, Smartphone, IdCard } from "lucide-react";
+import { format, formatDistanceToNow } from "date-fns";
 
 interface Detail {
   employee: {
@@ -60,14 +60,43 @@ interface Detail {
     failureReason: string | null; createdAt: string;
   }> | null;
   visibility: { wallet: boolean; withdrawals: boolean };
+  profile?: Profile;
+  activity?: ActivityItem[];
 }
 
-type Tab = "jobs" | "wallet" | "withdrawals" | "ratings";
+interface Profile {
+  joined: { via: string; label: string; at: string | null; by: string | null; method: string | null; inferred: boolean };
+  expertSince: string | null; loginSince: string | null; deletedAt: string | null;
+  partner: null | {
+    id: number; partnerCode?: string | null; displayName?: string | null; legalName?: string | null;
+    contactName?: string | null; contactPhone?: string | null; district?: string | null; status?: string | null;
+    isOwner: boolean; how: "joining_code" | "owner" | "added"; since: string | null;
+    commission: { type: string; value: string | number } | null;
+  };
+  verification: {
+    status: string; at: string | null; by: string | null; remarks: string | null; recorded: boolean;
+    documents: { aadhaar: boolean; pan: boolean; photo: boolean }; aadhaar: string | null; pan: string | null;
+  };
+  personal: {
+    dateOfBirth: string | null; gender: string | null; experienceYears: number | null; qualifications: string | null;
+    emergencyContact: unknown; skills: unknown; partnerType: string | null; businessName: string | null;
+  };
+  account: {
+    expertActive: boolean; loginActive: boolean | null; online: boolean; phoneVerified: boolean | null; truecaller: boolean;
+    lastSeenAt: string | null; lastLocationAt: string | null; signIns: number;
+    devices: Array<{ platform: string | null; appVersion: string | null; place: string | null; signedInAt: string | null; lastSeenAt: string | null }>;
+  };
+  parts: null | { access: string; grantedAt: string | null; grantedBy: string | null; depositWaived: boolean; depositWaivedReason: string | null };
+  work: { total: number; completed: number; cancelled: number; open: number; firstJobAt: string | null; lastJobAt: string | null; lastCompletedAt: string | null };
+}
+interface ActivityItem { at: string; kind: string; title: string; detail?: string | null; by?: string | null }
+
+type Tab = "activity" | "jobs" | "wallet" | "withdrawals" | "ratings";
 
 export default function EmployeeDetailPage() {
   const [, params] = useRoute("/partners/:id");
   const id = Number(params?.id);
-  const [tab, setTab] = useState<Tab>("jobs");
+  const [tab, setTab] = useState<Tab>("activity");
 
   const { data, isLoading, isError } = useQuery<{ data: Detail }>({
     queryKey: [`/api/admin/servicemen/${id}/detail`],
@@ -77,9 +106,10 @@ export default function EmployeeDetailPage() {
   if (isLoading) return <div className="p-8 text-[hsl(215,20%,65%)]">Loading…</div>;
   if (isError || !data) return <div className="p-8 text-[hsl(215,20%,65%)]">Could not load this employee.</div>;
 
-  const { employee: e, stats, jobs, ratings, wallet, withdrawals, visibility } = data.data;
+  const { employee: e, stats, jobs, ratings, wallet, withdrawals, visibility, profile, activity } = data.data;
 
   const tabs: Array<{ key: Tab; label: string; count: number | null }> = [
+    { key: "activity", label: "Activity", count: activity?.length ?? null },
     { key: "jobs", label: "Jobs", count: jobs.length },
     { key: "wallet", label: "Wallet", count: wallet?.length ?? null },
     { key: "withdrawals", label: "Payouts", count: withdrawals?.length ?? null },
@@ -153,6 +183,8 @@ export default function EmployeeDetailPage() {
           tone={parseFloat(stats.balanceHold) > 0 ? "warn" : undefined} />
       </div>
 
+      {profile && <About p={profile} />}
+
       {/* Payout readiness, because "why hasn't this person been paid" usually
           ends here rather than in the wallet. */}
       <Card>
@@ -199,6 +231,8 @@ export default function EmployeeDetailPage() {
 
       <Card>
         <CardContent className="pt-6">
+          {tab === "activity" && <Activity items={activity ?? []} />}
+
           {tab === "jobs" && (
             jobs.length === 0 ? <Empty>No jobs assigned yet.</Empty> : (
               <ul className="divide-y divide-[rgba(255,255,255,0.05)]">
@@ -330,6 +364,183 @@ function Stat({ icon, label, value, sub, tone }: {
       </div>
       <p className={`text-xl font-bold mt-1 ${color}`}>{value}</p>
       {sub && <p className="text-xs text-[hsl(215,20%,55%)] mt-0.5">{sub}</p>}
+    </div>
+  );
+}
+
+const when = (d: string | null | undefined) => (d ? format(new Date(d), "d MMM yyyy, HH:mm") : "—");
+const day = (d: string | null | undefined) => (d ? format(new Date(d), "d MMM yyyy") : "—");
+const ago = (d: string | null | undefined) => (d ? formatDistanceToNow(new Date(d), { addSuffix: true }) : null);
+const text = (v: unknown): string | null => {
+  if (v === null || v === undefined || v === "") return null;
+  if (Array.isArray(v)) return v.length ? v.map(x => (typeof x === "object" ? JSON.stringify(x) : String(x))).join(", ") : null;
+  if (typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    const parts = [o.name, o.relation ?? o.relationship, o.phone].filter(Boolean).map(String);
+    return parts.length ? parts.join(" · ") : JSON.stringify(v);
+  }
+  return String(v);
+};
+
+/** Label and value, one line each; a value of null shows as "—". */
+function Field({ label, children, testId }: { label: string; children: React.ReactNode; testId?: string }) {
+  return (
+    <div className="flex justify-between gap-3 py-1 text-sm" data-testid={testId}>
+      <span className="text-[hsl(215,20%,55%)] shrink-0">{label}</span>
+      <span className="text-right text-[hsl(210,20%,88%)] min-w-0 break-words">{children ?? "—"}</span>
+    </div>
+  );
+}
+
+function Panel({ icon, title, children, testId }: { icon: React.ReactNode; title: string; children: React.ReactNode; testId?: string }) {
+  return (
+    <Card data-testid={testId}>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base flex items-center gap-2">{icon}{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="pt-0">{children}</CardContent>
+    </Card>
+  );
+}
+
+const yes = (b: boolean | null | undefined, y = "Yes", n = "No") => (b === null || b === undefined ? "—" : b ? y : n);
+
+/** Who this expert is and how they got here. */
+function About({ p }: { p: Profile }) {
+  const v = p.verification;
+  const a = p.account;
+  return (
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-testid="employee-about">
+      <Panel icon={<UserPlus className="w-4 h-4 text-[hsl(217,91%,65%)]" />} title="How they joined" testId="about-joined">
+        <p className="text-sm text-white">{p.joined.label}</p>
+        {p.joined.method && <p className="text-xs text-[hsl(215,20%,60%)]">{p.joined.method}</p>}
+        {p.joined.inferred && (
+          <p className="text-xs text-[hsl(38,92%,65%)] mt-1">Worked out from the record: joining was not recorded before 15 Dec 2026.</p>
+        )}
+        <div className="mt-2">
+          <Field label="Joined">{p.expertSince ? `${day(p.expertSince)} (${ago(p.expertSince)})` : "—"}</Field>
+          {p.joined.by && <Field label="Added by">{p.joined.by}</Field>}
+          {p.loginSince && p.loginSince !== p.expertSince && <Field label="Login created">{when(p.loginSince)}</Field>}
+          {p.deletedAt && <Field label="Account deleted"><span className="text-[hsl(347,77%,65%)]">{when(p.deletedAt)}</span></Field>}
+        </div>
+      </Panel>
+
+      <Panel icon={<Building2 className="w-4 h-4 text-[hsl(217,91%,65%)]" />} title="Partner" testId="about-partner">
+        {!p.partner ? (
+          <p className="text-sm text-[hsl(215,20%,60%)]">Independent: not part of any partner's team.</p>
+        ) : (
+          <>
+            <p className="text-sm text-white">
+              {p.partner.displayName ?? p.partner.legalName ?? `Partner #${p.partner.id}`}
+              {p.partner.partnerCode ? <span className="text-[hsl(215,20%,60%)] font-mono"> · {p.partner.partnerCode}</span> : null}
+            </p>
+            <div className="mt-2">
+              <Field label="Role">{p.partner.isOwner ? "Owner (works jobs too)" : "Technician"}</Field>
+              <Field label="How">{p.partner.how === "joining_code" ? "Joined with a joining code" : p.partner.how === "owner" ? "Owner added themselves" : "Added by the partner"}</Field>
+              <Field label="Since">{day(p.partner.since)}</Field>
+              {p.partner.commission && <Field label="Partner's commission">{p.partner.commission.type === "percent" ? `${Number(p.partner.commission.value)}%` : `₹${Number(p.partner.commission.value).toLocaleString("en-IN")}`} per job</Field>}
+              <Field label="Partner contact">{[p.partner.contactName, p.partner.contactPhone].filter(Boolean).join(" · ") || null}</Field>
+              {p.partner.district && <Field label="District">{p.partner.district}</Field>}
+              {p.partner.status && <Field label="Partner status">{p.partner.status}</Field>}
+            </div>
+          </>
+        )}
+      </Panel>
+
+      <Panel icon={<ShieldCheck className="w-4 h-4 text-[hsl(217,91%,65%)]" />} title="Verification" testId="about-verification">
+        <Field label="Status">{v.status}</Field>
+        <Field label="Decided">{v.at ? when(v.at) : null}</Field>
+        <Field label="By" testId="about-verified-by">{v.by}</Field>
+        {!v.recorded && v.status !== "pending" && (
+          <p className="text-xs text-[hsl(38,92%,65%)] py-1">Who decided was not recorded: before 15 Dec 2026 only the verification page saved it.</p>
+        )}
+        {v.remarks && <Field label="Remarks">"{v.remarks}"</Field>}
+        <Field label="Aadhaar">{v.aadhaar ?? null}{v.documents.aadhaar ? " · document uploaded" : " · no document"}</Field>
+        <Field label="PAN">{v.pan ?? null}{v.documents.pan ? " · document uploaded" : " · no document"}</Field>
+        <Field label="Photo">{v.documents.photo ? "Uploaded" : "None"}</Field>
+      </Panel>
+
+      <Panel icon={<Smartphone className="w-4 h-4 text-[hsl(217,91%,65%)]" />} title="Sign-ins and devices" testId="about-account">
+        <Field label="Expert profile">{yes(a.expertActive, "Active", "Inactive")}{a.online ? " · online now" : ""}</Field>
+        <Field label="Login">{yes(a.loginActive, "Active", "Blocked")}</Field>
+        <Field label="Phone">{yes(a.phoneVerified, "Verified", "Not verified")}{a.truecaller ? " · Truecaller" : ""}</Field>
+        <Field label="Last seen">{a.lastSeenAt ? `${when(a.lastSeenAt)} (${ago(a.lastSeenAt)})` : "Never signed in"}</Field>
+        <Field label="Last location">{a.lastLocationAt ? `${when(a.lastLocationAt)}` : null}</Field>
+        <Field label="Sign-ins">{a.signIns}</Field>
+        {a.devices.length > 0 && (
+          <ul className="mt-2 space-y-1">
+            {a.devices.map((d, i) => (
+              <li key={i} className="text-xs text-[hsl(215,20%,70%)] bg-[rgba(255,255,255,0.03)] rounded px-2 py-1">
+                {[d.platform, d.appVersion ? `app ${d.appVersion}` : null, d.place].filter(Boolean).join(" · ") || "Device"}
+                <span className="text-[hsl(215,20%,50%)]"> · since {day(d.signedInAt)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+
+      <Panel icon={<Briefcase className="w-4 h-4 text-[hsl(217,91%,65%)]" />} title="Work" testId="about-work">
+        <Field label="Jobs">{p.work.total} total · {p.work.completed} done · {p.work.open} open · {p.work.cancelled} cancelled</Field>
+        <Field label="First job">{day(p.work.firstJobAt)}</Field>
+        <Field label="Latest job">{p.work.lastJobAt ? `${day(p.work.lastJobAt)} (${ago(p.work.lastJobAt)})` : null}</Field>
+        <Field label="Last completed">{day(p.work.lastCompletedAt)}</Field>
+        {p.parts && (
+          <Field label="Parts access">
+            {p.parts.access}{p.parts.grantedBy ? ` · by ${p.parts.grantedBy}` : ""}{p.parts.grantedAt ? ` · ${day(p.parts.grantedAt)}` : ""}
+            {p.parts.depositWaived ? ` · deposit waived${p.parts.depositWaivedReason ? ` (${p.parts.depositWaivedReason})` : ""}` : ""}
+          </Field>
+        )}
+      </Panel>
+
+      <Panel icon={<IdCard className="w-4 h-4 text-[hsl(217,91%,65%)]" />} title="Personal" testId="about-personal">
+        <Field label="Type">{p.personal.partnerType}{p.personal.businessName ? ` · ${p.personal.businessName}` : ""}</Field>
+        <Field label="Date of birth">{p.personal.dateOfBirth ? day(p.personal.dateOfBirth) : null}</Field>
+        <Field label="Gender">{p.personal.gender}</Field>
+        <Field label="Experience">{p.personal.experienceYears != null ? `${p.personal.experienceYears} years` : null}</Field>
+        <Field label="Qualifications">{text(p.personal.qualifications)}</Field>
+        <Field label="Skills">{text(p.personal.skills)}</Field>
+        <Field label="Emergency contact">{text(p.personal.emergencyContact)}</Field>
+      </Panel>
+    </div>
+  );
+}
+
+const KIND_STYLE: Record<string, string> = {
+  account: "bg-[hsl(217,91%,60%)]", verification: "bg-[hsl(160,84%,45%)]", partner: "bg-[hsl(270,70%,65%)]",
+  job: "bg-[hsl(200,80%,55%)]", payout: "bg-[hsl(38,92%,55%)]", payout_details: "bg-[hsl(38,92%,55%)]",
+  rating: "bg-[hsl(50,90%,55%)]", sign_in: "bg-[hsl(215,20%,45%)]", admin: "bg-[hsl(347,77%,60%)]",
+};
+const KIND_LABEL: Record<string, string> = {
+  all: "All", account: "Account", verification: "Verification", partner: "Partner", job: "Jobs",
+  payout: "Payouts", payout_details: "Bank / UPI", rating: "Ratings", sign_in: "Sign-ins", admin: "Staff actions",
+};
+
+/** Everything that happened on the account, newest first, filterable by kind. */
+function Activity({ items }: { items: ActivityItem[] }) {
+  const [kind, setKind] = useState("all");
+  if (!items.length) return <Empty>No activity recorded yet.</Empty>;
+  const kinds = ["all", ...Array.from(new Set(items.map(i => i.kind)))];
+  const shown = kind === "all" ? items : items.filter(i => i.kind === kind);
+  return (
+    <div data-testid="employee-activity">
+      <div className="flex flex-wrap gap-1.5 mb-4">
+        {kinds.map(k => (
+          <button key={k} onClick={() => setKind(k)}
+            className={`px-2.5 py-1 rounded-full text-xs border ${kind === k ? "bg-[hsla(217,91%,60%,0.15)] text-[hsl(217,91%,70%)] border-[hsla(217,91%,60%,0.3)]" : "text-[hsl(215,20%,65%)] border-[rgba(255,255,255,0.08)] hover:bg-[rgba(255,255,255,0.04)]"}`}>
+            {KIND_LABEL[k] ?? k}{k !== "all" ? ` (${items.filter(i => i.kind === k).length})` : ""}
+          </button>
+        ))}
+      </div>
+      <ol className="relative border-l border-[rgba(255,255,255,0.08)] ml-2">
+        {shown.map((it, i) => (
+          <li key={i} className="ml-4 pb-4" data-testid="activity-item">
+            <span className={`absolute -left-[5px] mt-1.5 w-2.5 h-2.5 rounded-full ${KIND_STYLE[it.kind] ?? "bg-[hsl(215,20%,45%)]"}`} />
+            <p className="text-sm text-white">{it.title}{it.by ? <span className="text-[hsl(215,20%,60%)]"> · by {it.by}</span> : null}</p>
+            {it.detail && <p className="text-xs text-[hsl(215,20%,65%)]">{it.detail}</p>}
+            <p className="text-xs text-[hsl(215,20%,50%)]">{when(it.at)}</p>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

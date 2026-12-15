@@ -847,11 +847,14 @@ export class PartnerFieldService {
                 const [already] = await db.select({ id: employees.id }).from(employees).where(eq(employees.userId, taken.id)).limit(1);
                 if (already) throw new HubError('You are already on your team as a technician.', 'OWNER_EXISTS', 409);
                 const { storage } = await import('../storage');
-                return storage.createServiceProvider({
+                const owner = await storage.createServiceProvider({
                     userId: taken.id, fullName: input.fullName.trim(), partnerType: 'Partner owner', businessName: ctx.displayName,
                     services: (input.services ?? []).slice(0, 20), isActive: false, isOnline: false, managedByPartnerId: ctx.businessPartnerId,
                     isPartnerOwner: true,
                 } as any);
+                const { recordEmployeeCreated } = await import('./employee-profile.service');
+                await recordEmployeeCreated(owner.id, 'partner_owner', { changedBy: ctx.adminUserId ?? null, businessPartnerId: ctx.businessPartnerId, method: `Partner Hub: ${ctx.displayName}` });
+                return owner;
             }
             const [expert] = await db.select({ id: employees.id }).from(employees).where(eq(employees.userId, taken.id)).limit(1);
             if (expert) throw new HubError('This number belongs to an expert who already works with UniteFix. Send them a joining code: they read it to you from their UniteFix app, and they become your technician.', 'EXISTING_EXPERT', 409);
@@ -870,6 +873,8 @@ export class PartnerFieldService {
                 services: (input.services ?? []).slice(0, 20), isActive: false, isOnline: false, managedByPartnerId: ctx.businessPartnerId,
                 isPartnerOwner: !!input.isOwner,
             });
+            const { recordEmployeeCreated } = await import('./employee-profile.service');
+            await recordEmployeeCreated(emp.id, input.isOwner ? 'partner_owner' : 'partner_hub', { changedBy: ctx.adminUserId ?? null, businessPartnerId: ctx.businessPartnerId, method: `Partner Hub: ${ctx.displayName}` });
             return emp;
         } catch (e) {
             await db.delete(users).where(eq(users.id, user.id));

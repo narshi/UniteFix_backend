@@ -14,6 +14,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { storage } from '../storage';
+import { recordEmployeeCreated } from '../services/employee-profile.service';
 import { admin } from '../lib/firebase';
 import { TokenService } from '../services/token.service';
 import { NotificationService } from '../services/notification.service';
@@ -383,7 +384,7 @@ router.post('/truecaller/verify', async (req: Request, res: Response, next: Next
 
       // Create role-specific profile
       if (userRole === 'serviceman') {
-        await storage.createEmployee({
+        const newExpert = await storage.createEmployee({
           userId: user.id,
           fullName,
           // PHASE 1: partnerId, walletBalance, isOnline etc. are now on employees table
@@ -392,6 +393,7 @@ router.post('/truecaller/verify', async (req: Request, res: Response, next: Next
           isActive: false, // Admin must verify
           isOnline: false,
         });
+        await recordEmployeeCreated(newExpert.id, 'app_signup', { method: 'Truecaller' });
         logger.info(`[TC_AUTH] New employee created: ${phone} (ID: ${user.id})`);
       } else {
         await storage.createCustomer({
@@ -700,7 +702,7 @@ router.post('/fallback/verify-otp', async (req: Request, res: Response, next: Ne
       });
 
       if (userRole === 'serviceman') {
-        await storage.createEmployee({
+        const newExpert = await storage.createEmployee({
           userId: user.id,
           fullName,
           partnerType: 'Individual',
@@ -708,6 +710,7 @@ router.post('/fallback/verify-otp', async (req: Request, res: Response, next: Ne
           isActive: false,
           isOnline: false,
         });
+        await recordEmployeeCreated(newExpert.id, 'app_signup', { method: 'SMS code (fallback)' });
       } else {
         await storage.createCustomer({ userId: user.id, fullName });
       }
@@ -806,7 +809,7 @@ router.post('/truecaller/verify-dropcall', async (req: Request, res: Response, n
       });
 
       if (userRole === 'serviceman') {
-        await storage.createEmployee({
+        const newExpert = await storage.createEmployee({
           userId: user.id,
           fullName,
           partnerType: 'Individual',
@@ -814,6 +817,7 @@ router.post('/truecaller/verify-dropcall', async (req: Request, res: Response, n
           isActive: false,
           isOnline: false,
         });
+        await recordEmployeeCreated(newExpert.id, 'app_signup', { method: 'Truecaller drop call' });
       } else {
         await storage.createCustomer({ userId: user.id, fullName });
       }
@@ -967,7 +971,7 @@ router.post('/fallback/firebase-verify', async (req: Request, res: Response, nex
       });
 
       if (userRole === 'serviceman') {
-        await storage.createEmployee({
+        const newExpert = await storage.createEmployee({
           userId: user.id,
           fullName,
           partnerType: 'Individual',
@@ -975,6 +979,7 @@ router.post('/fallback/firebase-verify', async (req: Request, res: Response, nex
           isActive: false,
           isOnline: false,
         });
+        await recordEmployeeCreated(newExpert.id, 'app_signup', { method: 'SMS code (Firebase)' });
         logger.info(`[FIREBASE_AUTH] New employee created: ${phone}`);
       } else {
         await storage.createCustomer({ userId: user.id, fullName });

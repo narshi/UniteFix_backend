@@ -1049,6 +1049,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         isActive: true,
         walletBalance: '0.00'
       });
+      // Created already verified: record who, so the employee page can say so.
+      const { recordEmployeeCreated } = await import("./services/employee-profile.service");
+      await recordEmployeeCreated(provider.id, 'admin', { changedBy: (req as any).admin?.userId ?? null, method: 'Add expert (created verified)' });
 
       res.status(201).json({ success: true, data: provider });
     } catch (error) {
@@ -1164,14 +1167,25 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/admin/servicemen/:id/approve", async (req, res, next) => {
     try {
       const id = parseInt(req.params.id);
+      const adminId = (req as any).admin?.userId ?? null;
+      const before = await storage.getServiceProvider(id);
+      // Who verified and when: this button left neither (only the
+      // verification page did), so a verified expert could not be traced.
       const provider = await storage.updateServiceProvider(id, {
         documentVerificationStatus: 'verified',
-        isActive: true
-      });
+        isActive: true,
+        documentVerifiedAt: new Date(),
+        documentVerifiedBy: adminId,
+      } as any);
 
       if (!provider) {
         return res.status(404).json({ success: false, message: "Provider not found" });
       }
+      await recordAudit({
+        entityType: 'employee', entityId: id, action: 'employee_verified', changedBy: adminId,
+        fromState: before?.documentVerificationStatus ?? null, toState: 'verified',
+        metadata: { fullName: provider.fullName, via: 'Employees page: Verify' },
+      });
 
       // Experts are created with users.is_active = false pending approval, and
       // this route previously never cleared it — leaving approved experts marked
@@ -1193,6 +1207,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const id = parseInt(req.params.id);
       const { reason } = req.body;
+      const before = await storage.getServiceProvider(id);
 
       const provider = await storage.updateServiceProvider(id, {
         documentVerificationStatus: 'suspended',
@@ -1202,6 +1217,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!provider) {
         return res.status(404).json({ success: false, message: "Provider not found" });
       }
+      await recordAudit({
+        entityType: 'employee', entityId: id, action: 'employee_suspended', changedBy: (req as any).admin?.userId ?? null,
+        fromState: before?.documentVerificationStatus ?? null, toState: 'suspended',
+        metadata: { fullName: provider.fullName, remarks: reason ? String(reason).slice(0, 500) : null, via: 'Employees page: Suspend' },
+      });
 
       await storage.updateUser(provider.userId, { isActive: false });
 
@@ -1219,6 +1239,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/admin/servicemen/:id/activate", async (req, res, next) => {
     try {
       const id = parseInt(req.params.id);
+      const before = await storage.getServiceProvider(id);
 
       const provider = await storage.updateServiceProvider(id, {
         documentVerificationStatus: 'verified', // Restore to verified
@@ -1228,6 +1249,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!provider) {
         return res.status(404).json({ success: false, message: "Provider not found" });
       }
+      // Recorded with the status it came from: "activate" also turns a
+      // pending or rejected expert into a verified one.
+      await recordAudit({
+        entityType: 'employee', entityId: id, action: 'employee_activated', changedBy: (req as any).admin?.userId ?? null,
+        fromState: before?.documentVerificationStatus ?? null, toState: 'verified',
+        metadata: { fullName: provider.fullName, via: 'Employees page: Activate' },
+      });
 
       await storage.updateUser(provider.userId, { isActive: true });
 
@@ -1746,6 +1774,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
           email: users.email,
           homeAddress: users.homeAddress,
           pinCode: users.pinCode,
+          loginId: users.id,
+          loginCreatedAt: users.createdAt,
+          loginDeletedAt: users.deletedAt,
+          loginActive: users.isActive,
+          phoneVerified: users.phoneVerified,
+          truecallerId: users.truecallerId,
         })
         .from(employees)
         .leftJoin(users, eq(users.id, employees.userId))
@@ -1755,6 +1789,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!employee) {
         return res.status(404).json({ success: false, message: "Employee not found" });
       }
+
+      // Who they are and how they got here, plus one timeline (read-only).
+      const { employeeProfile } = await import("./services/employee-profile.service");
+      const redacted = redactEmployee(employee.employee, caps);
+      const { profile, activity } = await employeeProfile(redacted, employee.loginId ? {
+        id: employee.loginId, createdAt: employee.loginCreatedAt, deletedAt: employee.loginDeletedAt,
+        isActive: employee.loginActive, phoneVerified: employee.phoneVerified, truecallerId: employee.truecallerId,
+      } : null, caps);
 
       const [wallet] = await db.select().from(partnerWallets)
         .where(eq(partnerWallets.partnerId, id)).limit(1);
@@ -1832,7 +1874,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         success: true,
         data: {
           employee: {
-            ...redactEmployee(employee.employee, caps),
+            ...redacted,
             username: employee.username,
             phone: employee.phone,
             email: employee.email,
@@ -1855,6 +1897,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
             nextReleaseDate: nextRelease?.releaseDate ?? null,
             nextReleaseAmount: nextRelease?.amount ?? null,
           },
+          profile,
+          activity,
           jobs,
           ratings: reviews,
           wallet: walletHistory,
