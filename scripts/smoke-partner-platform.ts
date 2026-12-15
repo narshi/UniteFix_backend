@@ -168,7 +168,10 @@ async function main() {
         await BusinessPartnerService.approve(svc.id, sa.id);
         await api.put(`/api/admin/hub/partners/${svc.id}/payout-settings`, { schedule: 'weekly', autoLimitRupees: null, minimumRupees: 100, onHold: false }, staff);
         await BusinessPartnerService.appendLedger(db as any, { businessPartnerId: svc.id, entryType: 'service_value' as any, amountPaise: -80000, description: 'QA jobs' });
-        const monday = new Date('2026-11-30T05:00:00Z'), tuesday = new Date('2026-12-01T05:00:00Z');
+        // Upcoming Mondays (05:00 UTC = 10:30 IST), not fixed dates: the schedule treats a run created
+        // on or after the given day as "already ran", and records are created with the real clock.
+        const monday = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate() + 7 + ((8 - new Date().getUTCDay()) % 7 || 7), 5));
+        const tuesday = new Date(monday.getTime() + 86_400_000);
         let sc = await PartnerPayouts.runScheduled(tuesday);
         const runsTue = await db.select().from(settlementRuns).where(eq(settlementRuns.businessPartnerId, svc.id));
         check('not due on a Tuesday for a weekly partner', runsTue.length === 0);
@@ -182,9 +185,9 @@ async function main() {
         check('approving pays that same draft', r.status === 200 && paidDraft.status === 'paid' && payouts === 3);
         await api.put(`/api/admin/hub/partners/${svc.id}/payout-settings`, { schedule: 'weekly', autoLimitRupees: 5000, minimumRupees: 100, onHold: false }, staff);
         await BusinessPartnerService.appendLedger(db as any, { businessPartnerId: svc.id, entryType: 'service_value' as any, amountPaise: -120000, description: 'QA jobs 2' });
-        await PartnerPayouts.runScheduled(new Date('2026-12-07T05:00:00Z'));
+        await PartnerPayouts.runScheduled(new Date(monday.getTime() + 7 * 86_400_000));
         const last = (await db.select().from(settlementRuns).where(eq(settlementRuns.businessPartnerId, svc.id)).orderBy(desc(settlementRuns.id)))[0];
-        check('within the automatic limit, the schedule pays by itself', last.status === 'paid' && last.origin === 'schedule' && payouts === 4);
+        check('within the automatic limit, the schedule pays by itself', last.status === 'paid' && last.origin === 'schedule' && payouts === 4, JSON.stringify({ status: last.status, origin: last.origin, payouts, note: (last as any).note ?? (last as any).failureReason ?? (last as any).holdReason }));
     } finally {
         globalThis.fetch = realFetch;
         await cleanupPartners(bpIds, adminIds, [
