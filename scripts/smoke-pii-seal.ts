@@ -1,5 +1,5 @@
 /**
- * Security 3.1, stage 1: encrypted copies of Aadhaar, PAN and bank numbers.
+ * Security 3.1, stages 1 and 2: encrypted copies of Aadhaar, PAN and bank numbers, and the app reading them.
  *   - pii-box: round trip, wrong key / tampering → null, lookup fingerprint
  *     stable and normalised, clear messages for a missing or bad key;
  *   - the sealer does nothing unless switched on, then seals every copy and
@@ -126,10 +126,50 @@ async function main() {
         check('…and no value or copy in it', ![ACCT2, PAN, AADHAAR, BP_ACCT, REQ_ACCT].some(x => text.includes(x)) && !text.includes('pii1:'));
         const noAuth = await fetch(base + '/api/admin/security/pii-status');
         check('status page without sign-in: 401', noAuth.status === 401);
+        check('status page: Aadhaar counts (full numbers still stored / last four stored)', /"aadhaar":\{"fullNumbersStored":\d+,"last4Stored":\d+\}/.test(text), text.match(/"aadhaar":\{[^}]*\}/)?.[0] ?? 'missing');
+
+        // ── Stage 2: staff edit a partner's bank account and PAN ──
+        const NEW_ACCT = '61400' + n9(), NEW_PAN = 'QANEW' + n9().slice(0, 4) + 'K';
+        const edit = await fetch(base + `/api/admin/business-partners/${bp.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${login.token}` }, body: JSON.stringify({ bankAccountNumber: NEW_ACCT, pan: NEW_PAN }) });
+        const ej = await edit.json().catch(() => null);
+        const ea = await copyOf('business_partners', 'bank_account_number', bp.id), ep = await copyOf('business_partners', 'pan', bp.id);
+        check('stage 2: a staff edit writes the encrypted copy at once (no waiting for the sealer)', edit.status === 200 && openPii(ea.e) === NEW_ACCT && ea.h === piiLookupHash(NEW_ACCT) && openPii(ep.e) === NEW_PAN, `${edit.status} ${ej?.message ?? ''}`);
+        check('…the partner view shows the PAN and only the last four of the account', ej?.data?.pan === NEW_PAN && ej?.data?.payout?.bankLast4 === NEW_ACCT.slice(-4) && !JSON.stringify(ej).includes(NEW_ACCT) && !JSON.stringify(ej).includes('pii1:'));
+        const audit = (await db.execute(sql`SELECT metadata FROM audit_logs WHERE entity_type = 'business_partner' AND entity_id = ${bp.id} AND action LIKE 'payout%' ORDER BY id DESC LIMIT 1`)).rows[0] as any;
+        const meta = JSON.stringify(audit?.metadata ?? {});
+        check('payout-change alert: "account ending" names the ACCOUNT\'s last four, not the IFSC\'s', meta.includes(`ending ${NEW_ACCT.slice(-4)}`) && !meta.includes(NEW_ACCT), meta.slice(0, 160));
     } finally { await close(); }
+
+    // ── Stage 2: reading, finding, failing safe ──
+    const { piiOf, piiSet, piiEquals } = await import('../server/lib/pii-fields');
+    const ONLY_COPY = '50777' + n9();
+    // As after stage 3: the plain column empty, the copy holding the number (one statement writes both).
+    await db.update(employees).set({ bankAccountNumber: null, bankAccountNumberEnc: sealPii(ONLY_COPY), bankAccountNumberHash: piiLookupHash(ONLY_COPY) } as any).where(eq(employees.id, emp.id));
+    let [e2] = await db.select().from(employees).where(eq(employees.id, emp.id));
+    check('stage 2: with the plain column empty, the app still reads the number from its copy', piiOf(e2, 'bankAccountNumber') === ONLY_COPY);
+    const [found] = await db.select({ id: employees.id }).from(employees).where(piiEquals(employees.bankAccountNumber, employees.bankAccountNumberHash, ONLY_COPY.replace(/(\d{5})/, '$1 ')));
+    check('…and finds it by fingerprint (typed with a space)', found?.id === emp.id);
+    process.env.PII_ENCRYPTION_KEY = crypto.randomBytes(32).toString('base64');
+    [e2] = await db.select().from(employees).where(eq(employees.id, emp.id));
+    check('wrong key: the number reads as missing (payouts stop, never go elsewhere)', piiOf(e2, 'bankAccountNumber') === null);
+    process.env.PII_ENCRYPTION_KEY = keyA;
+    const set = piiSet('bankAccountNumber', ACCT2);
+    check('piiSet: plain, copy and fingerprint together; clearing clears all three', set.bankAccountNumber === ACCT2 && openPii(set.bankAccountNumberEnc) === ACCT2 && JSON.stringify(piiSet('pan', null)) === '{"pan":null,"panEnc":null,"panHash":null}');
+    delete process.env.PII_ENCRYPTION_KEY;
+    check('piiSet without a key: plain only (the guard blanks the old copy; sealed later)', JSON.stringify(piiSet('pan', 'ABCDE1234F')) === '{"pan":"ABCDE1234F"}');
+    process.env.PII_ENCRYPTION_KEY = keyA;
+    await db.update(employees).set(piiSet('bankAccountNumber', ACCT2) as any).where(eq(employees.id, emp.id));
+    const kept = await copyOf('employees', 'bank_account_number', emp.id);
+    check('a write through piiSet keeps its copy (the guard leaves it alone)', kept.v === ACCT2 && openPii(kept.e) === ACCT2);
+
+    // ── Aadhaar: last four only ──
+    await PiiSeal.run();
+    const [al] = (await db.execute(sql`SELECT aadhaar_last4 FROM employees WHERE id = ${emp.id}`)).rows as any[];
+    check('Aadhaar: the sealer keeps its last four digits', al?.aadhaar_last4 === AADHAAR.slice(-4), al?.aadhaar_last4);
     const [row] = await db.select().from(employees).where(eq(employees.id, emp.id));
     const shown = redactEmployee(row as any);
     check('staff screens (redactEmployee): no copies or fingerprints, numbers masked', !Object.keys(shown).some(k => /Enc$|Hash$/.test(k)) && String(shown.bankAccountNumber).endsWith(ACCT2.slice(-4)) && shown.bankAccountNumber !== ACCT2);
+    check('…Aadhaar shown as its last four only', shown.aadhaarNumber === `••••${AADHAAR.slice(-4)}` && !('aadhaarLast4' in shown), String(shown.aadhaarNumber));
 }
 
 main().catch(e => { console.error(e); check('no crash', false, e?.message); }).finally(async () => {
@@ -144,6 +184,7 @@ main().catch(e => { console.error(e); check('no crash', false, e?.message); }).f
     const bps = made.bps.join(',') || '0', emps = made.employees.join(',') || '0', us = made.users.join(',') || '0', aids = made.admins.join(',') || '0';
     for (const q of [
         `DELETE FROM partner_bank_change_requests WHERE business_partner_id IN (${bps})`,
+        `DELETE FROM audit_logs WHERE entity_type = 'business_partner' AND entity_id IN (${bps})`,
         `DELETE FROM business_partners WHERE id IN (${bps})`,
         `DELETE FROM employees WHERE id IN (${emps})`,
         `DELETE FROM users WHERE id IN (${us})`,

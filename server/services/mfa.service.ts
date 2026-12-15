@@ -42,6 +42,7 @@ import { seal, open } from '../lib/secret-box';
 import { verifyCode, newSecret, otpauthUrl } from '../lib/totp';
 import { recordAudit } from '../lib/audit';
 import logger from '../lib/logger';
+import { piiOf } from '../lib/pii-fields';
 
 export const STEP_UP_MINUTES = 10;
 const HALF_TOKEN_MINUTES = 10;
@@ -101,7 +102,7 @@ export async function groupsOf(adminUserId: number): Promise<Set<MfaGroup>> {
     if (hub) {
         groups.add('partners');
         const bp = hub.bp as any;
-        if (bp.bankAccountNumber || bp.upiId) groups.add('partner_payouts');
+        if (piiOf(bp, 'bankAccountNumber') || bp.upiId) groups.add('partner_payouts');
     } else if (id.scope === 'operator') {
         groups.add('operators');
     } else {

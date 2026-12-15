@@ -40,6 +40,7 @@ import { eq } from 'drizzle-orm';
 import logger from '../lib/logger';
 import crypto from 'crypto';
 import { cashfreeLive, cashfreeEnvValid, cashfreePublicKey, cashfreeKeys, CASHFREE_VARS, cashfreeDiagnostics, cashfreeFundsourceId } from '../lib/cashfree-env';
+import { piiOf } from '../lib/pii-fields';
 
 type Employee = typeof employees.$inferSelect;
 
@@ -429,7 +430,8 @@ export class CashfreeService {
      * approved, so an approval can never pay a partner who was not set up.
      */
     static async syncEmployeeForPayouts(employee: Employee, prefer?: 'upi' | 'bank' | string | null): Promise<string> {
-        const hasBank = !!(employee.bankAccountNumber && employee.bankIfsc);
+        const bankAccount = piiOf(employee, 'bankAccountNumber');   // from its encrypted copy (security 3.1)
+        const hasBank = !!(bankAccount && employee.bankIfsc);
         const hasUpi = !!employee.upiId;
         if (!hasBank && !hasUpi) {
             throw new Error('No bank account or UPI id on file for this partner.');
@@ -445,7 +447,7 @@ export class CashfreeService {
             name: employee.fullName || user?.username || 'Service Provider',
             email: user?.email || `partner-${employee.id}@unitefix.in`,
             phone: user?.phone || '',
-            ...(useBank ? { bankAccount: employee.bankAccountNumber!, ifsc: employee.bankIfsc! } : { vpa: employee.upiId! }),
+            ...(useBank ? { bankAccount: bankAccount!, ifsc: employee.bankIfsc! } : { vpa: employee.upiId! }),
             address1: user?.homeAddress ?? undefined,
         });
 

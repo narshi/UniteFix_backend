@@ -19,6 +19,7 @@ import {
 import { authenticateAdmin, requireSuperAdmin, authenticateBusinessPartner } from '../middleware/auth.middleware';
 import { BusinessPartnerService } from '../services/business-partner.service';
 import { recordAudit } from '../lib/audit';
+import { piiOf, piiLast4, piiSet } from "../lib/pii-fields";
 import { validateBody } from '../middleware/validate';
 import logger from '../lib/logger';
 
@@ -90,7 +91,7 @@ async function view(bp: typeof businessPartners.$inferSelect) {
         legalName: bp.legalName,
         displayName: bp.displayName,
         gstin: bp.gstin,
-        pan: bp.pan,
+        pan: piiOf(bp, 'pan'),
         contactName: bp.contactName,
         contactPhone: bp.contactPhone,
         contactEmail: bp.contactEmail,
@@ -110,7 +111,7 @@ async function view(bp: typeof businessPartners.$inferSelect) {
         },
         payout: {
             beneficiaryName: bp.beneficiaryName,
-            bankLast4: bp.bankAccountNumber ? bp.bankAccountNumber.slice(-4) : null,
+            bankLast4: piiLast4(bp, 'bankAccountNumber'),
             bankIfsc: bp.bankIfsc,
             upiId: bp.upiId,
             automationReady: !!bp.cashfreeBeneId,
@@ -261,7 +262,7 @@ export function registerBusinessPartnerRoutes(app: Express) {
                     ...(body.legalName !== undefined ? { legalName: body.legalName } : {}),
                     ...(body.displayName !== undefined ? { displayName: body.displayName } : {}),
                     ...(body.gstin !== undefined ? { gstin: body.gstin?.toUpperCase() ?? null } : {}),
-                    ...(body.pan !== undefined ? { pan: body.pan?.toUpperCase() ?? null } : {}),
+                    ...(body.pan !== undefined ? piiSet('pan', body.pan?.toUpperCase() ?? null) : {}),
                     ...(body.contactName !== undefined ? { contactName: body.contactName } : {}),
                     ...(body.contactPhone !== undefined ? { contactPhone: body.contactPhone } : {}),
                     ...(body.contactEmail !== undefined ? { contactEmail: body.contactEmail?.toLowerCase() ?? null } : {}),
@@ -272,7 +273,7 @@ export function registerBusinessPartnerRoutes(app: Express) {
                     ...(body.paymentTermsDays !== undefined ? { paymentTermsDays: body.paymentTermsDays } : {}),
                     ...(body.notes !== undefined ? { notes: body.notes } : {}),
                     ...(body.beneficiaryName !== undefined ? { beneficiaryName: body.beneficiaryName } : {}),
-                    ...(body.bankAccountNumber !== undefined ? { bankAccountNumber: body.bankAccountNumber } : {}),
+                    ...(body.bankAccountNumber !== undefined ? piiSet('bankAccountNumber', body.bankAccountNumber) : {}),
                     ...(body.bankIfsc !== undefined ? { bankIfsc: body.bankIfsc?.toUpperCase() ?? null } : {}),
                     ...(body.upiId !== undefined ? { upiId: body.upiId?.toLowerCase() ?? null } : {}),
                     // Changed payout details invalidate the registered beneficiary;
@@ -299,8 +300,8 @@ export function registerBusinessPartnerRoutes(app: Express) {
                     if (body.bankAccountNumber !== undefined || body.bankIfsc !== undefined) {
                         await PayoutGuard.partnerChanged(id, {
                             kind: 'bank', byAdminId: admin.userId,
-                            from: bp.bankAccountNumber ? `${bp.bankAccountNumber}|${bp.bankIfsc ?? ''}` : null,
-                            to: updated.bankAccountNumber ? `${updated.bankAccountNumber}|${updated.bankIfsc ?? ''}` : null,
+                            from: piiOf(bp, 'bankAccountNumber') ? `${piiOf(bp, 'bankAccountNumber')}|${bp.bankIfsc ?? ''}` : null,
+                            to: piiOf(updated, 'bankAccountNumber') ? `${piiOf(updated, 'bankAccountNumber')}|${updated.bankIfsc ?? ''}` : null,
                         });
                     }
                     if (body.upiId !== undefined) {

@@ -2117,6 +2117,11 @@ const BLOCKS: Array<[string, string]> = [
       CREATE TRIGGER partner_bank_change_requests_pii_copy_guard BEFORE UPDATE ON partner_bank_change_requests
         FOR EACH ROW EXECUTE FUNCTION pii_copy_guard('account_number');
     `],
+    // Security 3.1, stage 2: Aadhaar is kept as its last four digits only
+    // (decided 15 Dec 2026). Filled by PiiSeal; the full numbers are removed in stage 3.
+    ['aadhaar last four', `
+      ALTER TABLE employees ADD COLUMN IF NOT EXISTS aadhaar_last4 TEXT;
+    `],
 ];
 
 export async function runHubMigrations(client: PoolClient): Promise<void> {

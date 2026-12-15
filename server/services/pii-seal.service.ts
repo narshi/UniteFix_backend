@@ -63,12 +63,18 @@ export const PiiSeal = {
                 if (wrote === 0) break;
             }
         }
-        if (sealed) logger.info('[PII] sealed encrypted copies', { sealed });
+        // Aadhaar: its last four digits, the only part kept from stage 3 on.
+        const a = await db.execute(sql`
+            UPDATE employees SET aadhaar_last4 = right(regexp_replace(aadhaar_number, '\\D', '', 'g'), 4)
+            WHERE aadhaar_number IS NOT NULL AND regexp_replace(aadhaar_number, '\\D', '', 'g') <> ''
+              AND aadhaar_last4 IS DISTINCT FROM right(regexp_replace(aadhaar_number, '\\D', '', 'g'), 4)`);
+        const aadhaarLast4 = Number((a as any).rowCount ?? 0);
+        if (sealed || aadhaarLast4) logger.info('[PII] sealed encrypted copies', { sealed, aadhaarLast4 });
         return { sealed };
     },
 
     /** Counts per column, and a check that every sealed copy opens to the plain value. */
-    async verify(): Promise<{ keyReady: boolean; keyProblem: string | null; enabled: boolean; columns: ColumnReport[]; allSealed: boolean; allMatch: boolean }> {
+    async verify(): Promise<{ keyReady: boolean; keyProblem: string | null; enabled: boolean; columns: ColumnReport[]; aadhaar: { fullNumbersStored: number; last4Stored: number }; allSealed: boolean; allMatch: boolean }> {
         const columns: ColumnReport[] = [];
         for (const { table, column } of PII_COLUMNS) {
             const T = sql.identifier(table), C = sql.identifier(column);
@@ -90,8 +96,13 @@ export const PiiSeal = {
             }
             columns.push({ table, column, plain, sealed, toDo, checked, mismatched });
         }
+        const [al] = (await db.execute(sql`
+            SELECT count(*) FILTER (WHERE aadhaar_number IS NOT NULL AND aadhaar_number <> '')::int AS "withNumber",
+                   count(*) FILTER (WHERE aadhaar_last4 IS NOT NULL)::int AS "withLast4"
+            FROM employees`)).rows as Array<{ withNumber: number; withLast4: number }>;
         return {
             keyReady: piiKeyReady(), keyProblem: piiKeyProblem(), enabled: piiSealEnabled(), columns,
+            aadhaar: { fullNumbersStored: al.withNumber, last4Stored: al.withLast4 },
             allSealed: columns.every(c => c.toDo === 0),
             allMatch: columns.every(c => c.mismatched === 0 && c.checked === c.sealed),
         };

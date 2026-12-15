@@ -39,6 +39,7 @@ import { getPendingOnboardingSteps } from "../lib/onboarding";
 // the booking fee after an admin edit — the app quoting one price and billing
 // freezing another.
 import { configService } from "../services/config.service";
+import { piiOf } from '../lib/pii-fields';
 
 // Auth middleware aliases — import from canonical auth.middleware.ts
 // authenticateToken protects customer routes
@@ -805,7 +806,7 @@ export function registerClientFeatureRoutes(app: Express) {
             // demand. It also blocked /approve-manual, which pays by hand against
             // a proof screenshot and needs no RazorpayX at all.
             const hasUpi = !!provider.upiId;
-            const hasBank = !!(provider.bankAccountNumber && provider.bankIfsc);
+            const hasBank = !!(piiOf(provider, 'bankAccountNumber') && provider.bankIfsc);
 
             if (!hasUpi && !hasBank) {
                 return res.status(400).json({

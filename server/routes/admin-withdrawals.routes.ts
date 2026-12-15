@@ -14,6 +14,7 @@ import logger from "../lib/logger";
 import { authenticateAdmin } from "../middleware/auth.middleware";
 import { recordAudit } from "../lib/audit";
 import { BookingNotifications } from "../services/booking-notifications";
+import { piiOf, piiEquals } from "../lib/pii-fields";
 import {
     parseListParams, buildOrderBy, dateRangeConditions, combine, paginationMeta,
 } from "../lib/list-query";
@@ -142,10 +143,13 @@ export function registerAdminWithdrawalRoutes(app: Express) {
 
             if (params.q) {
                 const term = `%${params.q}%`;
+                // A full account number is found by its fingerprint (security 3.1: the
+                // numbers are encrypted, so part of one can't be searched).
+                const acct = String(params.q).replace(/[\s-]/g, '');
                 conditions.push(or(
                     ilike(employees.fullName, term),
                     ilike(employees.upiId, term),
-                    ilike(employees.bankAccountNumber, term),
+                    ...(/^\d{6,24}$/.test(acct) ? [piiEquals(employees.bankAccountNumber, employees.bankAccountNumberHash, acct)] : []),
                     ilike(users.phone, term),
                     ilike(withdrawalRequests.razorpayPayoutId, term),
                 ));
@@ -167,6 +171,7 @@ export function registerAdminWithdrawalRoutes(app: Express) {
                     id: employees.id,
                     fullName: employees.fullName,
                     bankAccountNumber: employees.bankAccountNumber,
+                    bankAccountNumberEnc: employees.bankAccountNumberEnc,
                     // The rest of what a manual bank transfer needs.
                     bankIfsc: employees.bankIfsc,
                     bankName: employees.bankName,
@@ -193,7 +198,12 @@ export function registerAdminWithdrawalRoutes(app: Express) {
             .offset(params.offset);
 
             // Large pending payouts: does it need two staff, and who approved first.
-            const data = await Promise.all(results.map(async (r: any) => r.request?.status === 'pending'
+            // The account number staff pay to: from its encrypted copy (security 3.1); the copy itself stays here.
+            const shown = results.map((r: any) => {
+                const { bankAccountNumberEnc: _e, ...employee } = r.employee ?? {};
+                return { ...r, employee: { ...employee, bankAccountNumber: piiOf(r.employee, 'bankAccountNumber') } };
+            });
+            const data = await Promise.all(shown.map(async (r: any) => r.request?.status === 'pending'
                 ? { ...r, twoPerson: await SecondApproval.state('withdrawal', r.request.id, Math.round(parseFloat(r.request.amount) * 100)).catch(() => null) }
                 : r));
             res.json({ success: true, data, pagination: paginationMeta(params, Number(total)) });
@@ -546,9 +556,9 @@ export function registerAdminWithdrawalRoutes(app: Express) {
                 return res.status(400).json({ error: "The reference should be 6 to 30 letters and digits, as your bank shows it (e.g. a 12-digit IMPS UTR)." });
             }
             if (mode) {
-                const [emp] = await db.select({ bankAccountNumber: employees.bankAccountNumber, bankIfsc: employees.bankIfsc, upiId: employees.upiId })
+                const [emp] = await db.select({ bankAccountNumber: employees.bankAccountNumber, bankAccountNumberEnc: employees.bankAccountNumberEnc, bankIfsc: employees.bankIfsc, upiId: employees.upiId })
                     .from(employees).where(eq(employees.id, existing.partnerId)).limit(1);
-                if (toBank && !(emp?.bankAccountNumber && emp?.bankIfsc)) {
+                if (toBank && !(piiOf(emp, 'bankAccountNumber') && emp?.bankIfsc)) {
                     return res.status(400).json({ error: "This partner has no bank account and IFSC on file, so a bank transfer cannot be recorded." });
                 }
                 if (!toBank && !emp?.upiId) {

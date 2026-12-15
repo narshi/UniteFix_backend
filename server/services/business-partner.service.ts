@@ -36,6 +36,7 @@ import {
 } from '@shared/schema';
 import { withTransaction } from '../lib/transaction';
 import logger from '../lib/logger';
+import { piiSet } from '../lib/pii-fields';
 
 export type BpLedgerEntryType =
     | 'order_invoice' | 'payment_received' | 'credit_note' | 'refund' | 'adjustment'
@@ -144,7 +145,7 @@ export class BusinessPartnerService {
                 legalName: input.legalName.trim(),
                 displayName: (input.displayName ?? input.legalName).trim(),
                 gstin: input.gstin?.trim().toUpperCase() ?? null,
-                pan: input.pan?.trim().toUpperCase() ?? null,
+                ...piiSet('pan', input.pan?.trim().toUpperCase() ?? null),
                 contactName: input.contactName ?? null,
                 contactPhone: input.contactPhone.trim(),
                 contactEmail: input.contactEmail?.trim().toLowerCase() ?? null,

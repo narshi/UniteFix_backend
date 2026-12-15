@@ -134,6 +134,7 @@ import { authenticateToken, authenticateAdmin as _authenticateAdmin, authenticat
 import { adminCapabilityGuard } from "./middleware/capability-map";
 import { clientErrorFor, badValueKind } from "./lib/client-errors";
 import { readCookies, clearWebSession, SESSION_COOKIE } from "./lib/web-session";
+import { piiOf, piiLast4, piiSet } from "./lib/pii-fields";
 import { redactEmployee, capsOf } from "./lib/employee-privacy";
 import { supportWhatsAppLink } from "./lib/business-identity";
 /** True on Render. Guards the development-only payment bypass below. */
@@ -932,7 +933,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // /approve-manual. When this is false across the board, RazorpayX is
         // unconfigured or not activated rather than anything being wrong with the
         // individual partner.
-        hasPayoutDestination: !!(p.upiId || (p.bankAccountNumber && p.bankIfsc)),
+        hasPayoutDestination: !!(p.upiId || (piiOf(p, 'bankAccountNumber') && p.bankIfsc)),
         payoutAutomationReady: !!p.cashfreeBeneId,
       }));
 
@@ -1651,7 +1652,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!/^\d{9,18}$/.test(account)) return res.status(400).json({ success: false, message: "Account number must be 9 to 18 digits." });
       if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) return res.status(400).json({ success: false, message: "IFSC must be 4 letters, a zero, then 6 letters or digits (e.g. HDFC0001234)." });
 
-      const [emp] = await db.select({ id: employees.id, userId: employees.userId, fullName: employees.fullName, bankAccountNumber: employees.bankAccountNumber, bankIfsc: employees.bankIfsc })
+      const [emp] = await db.select({ id: employees.id, userId: employees.userId, fullName: employees.fullName, bankAccountNumber: employees.bankAccountNumber, bankAccountNumberEnc: employees.bankAccountNumberEnc, bankIfsc: employees.bankIfsc })
         .from(employees).where(eq(employees.id, id)).limit(1);
       if (!emp) return res.status(404).json({ success: false, message: "Expert not found" });
 
@@ -1662,7 +1663,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       await db.update(employees).set({
-        bankAccountNumber: account, bankIfsc: ifsc, bankName,
+        ...piiSet('bankAccountNumber', account), bankIfsc: ifsc, bankName,
         // The next Cashfree payout registers this account afresh.
         cashfreeBeneId: null,
         updatedAt: new Date(),
@@ -1672,7 +1673,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await recordAudit({
         entityType: 'employee', entityId: id, action: 'employee_bank_changed', changedBy: admin?.userId ?? null,
         metadata: {
-          from: emp.bankAccountNumber ? `…${emp.bankAccountNumber.slice(-4)} ${emp.bankIfsc ?? ''}`.trim() : null,
+          from: piiOf(emp, 'bankAccountNumber') ? `…${piiLast4(emp, 'bankAccountNumber')} ${emp.bankIfsc ?? ''}`.trim() : null,
           to: `…${account.slice(-4)} ${ifsc}`,
           verification: check.status, nameAtBank: (check as any).nameAtBank ?? null,
         },
@@ -1681,7 +1682,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { PayoutGuard } = await import("./services/payout-guard.service");
       const hold = await PayoutGuard.technicianChanged(id, {
         kind: 'bank', by: 'staff', byAdminId: admin?.userId ?? null,
-        from: emp.bankAccountNumber ? `${emp.bankAccountNumber}|${emp.bankIfsc ?? ''}` : null, to: `${account}|${ifsc}`,
+        from: piiOf(emp, 'bankAccountNumber') ? `${piiOf(emp, 'bankAccountNumber')}|${emp.bankIfsc ?? ''}` : null, to: `${account}|${ifsc}`,
       });
       if (emp.userId && !hold) {
         void NotificationService.sendToUser(emp.userId, 'Payout bank account updated',
@@ -1920,7 +1921,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             address: employee.homeAddress,
             pinCode: employee.pinCode,
             hasPayoutDestination: !!(employee.employee.upiId
-              || (employee.employee.bankAccountNumber && employee.employee.bankIfsc)),
+              || (piiOf(employee.employee, 'bankAccountNumber') && employee.employee.bankIfsc)),
             payoutAutomationReady: !!employee.employee.cashfreeBeneId,
           },
           stats: {

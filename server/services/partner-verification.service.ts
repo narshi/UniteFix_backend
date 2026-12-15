@@ -34,6 +34,7 @@ import { BusinessPartnerService } from './business-partner.service';
 import { verifyBankAccount, secureIdHeaders } from './kyc.service';
 import { recordAudit } from '../lib/audit';
 import logger from '../lib/logger';
+import { piiOf } from '../lib/pii-fields';
 
 type Check = typeof partnerVerificationChecks.$inferSelect;
 type Outcome = 'verified' | 'failed' | 'needs_review' | 'manual_required';
@@ -188,9 +189,9 @@ export class PartnerVerification {
         };
 
         if (check === 'bank') {
-            if (!bp.bankAccountNumber || !bp.bankIfsc) throw new HubError('The partner has not added bank details yet.', 'NO_DATA');
-            const r = await verifyBankAccount({ accountNumber: bp.bankAccountNumber, ifsc: bp.bankIfsc, name: bp.beneficiaryName ?? bp.legalName });
-            const subject = `${mask(bp.bankAccountNumber)} · ${bp.bankIfsc}`;
+            if (!piiOf(bp, 'bankAccountNumber') || !bp.bankIfsc) throw new HubError('The partner has not added bank details yet.', 'NO_DATA');
+            const r = await verifyBankAccount({ accountNumber: piiOf(bp, 'bankAccountNumber')!, ifsc: bp.bankIfsc, name: bp.beneficiaryName ?? bp.legalName });
+            const subject = `${mask(piiOf(bp, 'bankAccountNumber'))} · ${bp.bankIfsc}`;
             if (r.status === 'manual') {
                 if (!keys()) return unavailable('not_configured', subject);
                 throw new HubError(r.reason, 'CHECK_UNAVAILABLE', 502);
@@ -215,8 +216,8 @@ export class PartnerVerification {
 
         let path: string, payload: Record<string, unknown>, subject: string | null;
         if (check === 'pan') {
-            if (!bp.pan) throw new HubError('No PAN on file for this partner.', 'NO_DATA');
-            path = '/pan'; payload = { pan: bp.pan, name: bp.legalName, verification_id: vid }; subject = mask(bp.pan);
+            if (!piiOf(bp, 'pan')) throw new HubError('No PAN on file for this partner.', 'NO_DATA');
+            path = '/pan'; payload = { pan: piiOf(bp, 'pan'), name: bp.legalName, verification_id: vid }; subject = mask(piiOf(bp, 'pan'));
         } else if (check === 'gstin') {
             if (!bp.gstin) throw new HubError('No GSTIN on file for this partner.', 'NO_DATA');
             path = '/gstin'; payload = { GSTIN: bp.gstin, business_name: bp.legalName, verification_id: vid }; subject = bp.gstin;
@@ -282,10 +283,10 @@ export class PartnerVerification {
             if (!doc) throw new HubError('That document is not this partner\'s.', 'BAD_DOCUMENT');
             await db.update(partnerDocuments).set({ status: input.status === 'verified' ? 'verified' : 'rejected', reviewNote: note.slice(0, 300), reviewedByAdminId: adminId, reviewedAt: new Date(), ...(input.validUntil ? { expiresAt: input.validUntil } : {}) }).where(eq(partnerDocuments.id, doc.id));
         }
-        const subject = input.subject?.trim() || (check === 'pan' ? mask(bp.pan) : check === 'gstin' ? bp.gstin : check === 'bank' ? (bp.bankAccountNumber ? `${mask(bp.bankAccountNumber)} · ${bp.bankIfsc}` : null) : null);
+        const subject = input.subject?.trim() || (check === 'pan' ? mask(piiOf(bp, 'pan')) : check === 'gstin' ? bp.gstin : check === 'bank' ? (piiOf(bp, 'bankAccountNumber') ? `${mask(piiOf(bp, 'bankAccountNumber'))} · ${bp.bankIfsc}` : null) : null);
         if (check === 'bank') {
             if (input.status === 'verified') {
-                if (!bp.bankAccountNumber) throw new HubError('The partner has not added bank details yet.', 'NO_DATA');
+                if (!piiOf(bp, 'bankAccountNumber')) throw new HubError('The partner has not added bank details yet.', 'NO_DATA');
                 await db.update(businessPartners).set({ bankStatus: 'verified', bankVerifiedAt: new Date(), bankVerificationRef: `manual: ${note.slice(0, 80)}`, updatedAt: new Date() }).where(eq(businessPartners.id, bpId));
             } else {
                 await db.update(businessPartners).set({ bankStatus: 'failed', updatedAt: new Date() }).where(eq(businessPartners.id, bpId));
@@ -331,8 +332,8 @@ export class PartnerVerification {
         for (const i of s.items) {
             if (!i.required || !i.automatic || i.passed) continue;
             if (i.code === 'driving_licence' || i.code === 'vehicle_rc') continue; // need numbers staff enter
-            if (i.code === 'bank' && !bp?.bankAccountNumber) continue;
-            if (i.code === 'pan' && !bp?.pan) continue;
+            if (i.code === 'bank' && !piiOf(bp, 'bankAccountNumber')) continue;
+            if (i.code === 'pan' && !piiOf(bp, 'pan')) continue;
             try { const c = await this.runAutomatic(bpId, i.code, { adminId }); results.push({ check: i.code, status: c.status }); }
             catch (e: any) { results.push({ check: i.code, error: e?.message }); }
         }

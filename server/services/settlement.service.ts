@@ -26,6 +26,7 @@ import { TaxDocumentService } from './tax-documents.service';
 import { renderSettlementPdf } from './tax-document-pdf';
 import { withTransaction } from '../lib/transaction';
 import logger from '../lib/logger';
+import { piiOf } from '../lib/pii-fields';
 
 export class SettlementError extends Error {
     constructor(message: string, public code: string) { super(message); }
@@ -54,7 +55,7 @@ export class SettlementService {
                 .from(settlementRuns).where(and(eq(settlementRuns.businessPartnerId, bp.id), inArray(settlementRuns.status, ['draft', 'processing']))).limit(1);
             out.push({
                 businessPartnerId: bp.id, partnerCode: bp.partnerCode, displayName: bp.displayName,
-                bankReady: bp.bankStatus === 'verified' && !!bp.bankAccountNumber, ...p, openRun: open ?? null,
+                bankReady: bp.bankStatus === 'verified' && !!piiOf(bp, 'bankAccountNumber'), ...p, openRun: open ?? null,
             });
         }
         return out;
@@ -106,7 +107,7 @@ export class SettlementService {
             || (run.b2bBalancePaise < 0 && now.b2bBalance > run.b2bBalancePaise);
         if (stale) throw new SettlementError('Balances changed since this run was drafted. Cancel it and draft a new one.', 'STALE');
 
-        if (run.payoutPaise > 0 && (bp.bankStatus !== 'verified' || !bp.bankAccountNumber)) {
+        if (run.payoutPaise > 0 && (bp.bankStatus !== 'verified' || !piiOf(bp, 'bankAccountNumber'))) {
             throw new SettlementError('The partner has no verified bank account. Verify it under Hub & KYC first.', 'BANK_NOT_VERIFIED');
         }
 
@@ -122,7 +123,7 @@ export class SettlementService {
                 // comes from the account itself, so a changed account gets a new one.
                 const beneId = await CashfreeService.addBeneficiary({
                     name: bp.beneficiaryName || bp.legalName, email: bp.contactEmail || `${bp.partnerCode.toLowerCase()}@partners.unitefix.in`,
-                    phone: bp.contactPhone, bankAccount: bp.bankAccountNumber!, ifsc: bp.bankIfsc!, address1: bp.address ?? undefined,
+                    phone: bp.contactPhone, bankAccount: piiOf(bp, 'bankAccountNumber')!, ifsc: bp.bankIfsc!, address1: bp.address ?? undefined,
                 });
                 if (bp.cashfreeBeneId !== beneId) await db.update(businessPartners).set({ cashfreeBeneId: beneId }).where(eq(businessPartners.id, bp.id));
                 const r = await CashfreeService.createPayout(beneId, run.payoutPaise / 100, run.runCode, 'settlement');

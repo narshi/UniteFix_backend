@@ -41,7 +41,8 @@ export function holdFrom(changedAt: Date | null | undefined, now = new Date()): 
 }
 
 const mask = (v: string | null | undefined, kind: 'upi' | 'bank') =>
-    !v ? 'none' : kind === 'upi' ? v.replace(/^(.{2}).*(@.*)$/, '$1•••$2') : `account ending ${v.slice(-4)}`;
+    // Bank changes arrive as "account|IFSC": the last four are the account's, not the IFSC's.
+    !v ? 'none' : kind === 'upi' ? v.replace(/^(.{2}).*(@.*)$/, '$1•••$2') : `account ending ${v.split('|')[0].trim().slice(-4)}`;
 
 export class PayoutGuard {
     /**

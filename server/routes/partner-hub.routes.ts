@@ -28,6 +28,7 @@ import { recordAudit } from '../lib/audit';
 import logger from '../lib/logger';
 import { hubSummary } from '../services/hub-summary';
 import { requireRecentMfa } from '../services/mfa.service';
+import { piiOf, piiLast4 } from '../lib/pii-fields';
 
 const applySchema = z.object({
     businessName: z.string().trim().min(2).max(120),
@@ -132,7 +133,7 @@ export function registerPartnerHubRoutes(app: Express) {
                     moduleLabels: MODULE_LABEL,
                     planLimits: PLAN_LIMITS[ctx.plan],
                     business: bp && {
-                        legalName: bp.legalName, displayName: bp.displayName, gstin: bp.gstin, pan: bp.pan,
+                        legalName: bp.legalName, displayName: bp.displayName, gstin: bp.gstin, pan: piiOf(bp, 'pan'),
                         stateName: bp.stateName, stateCode: bp.stateCode, contactName: bp.contactName, contactPhone: bp.contactPhone,
                         contactEmail: bp.contactEmail, address: bp.address, pincode: bp.pincode, district: bp.district,
                         aatoAbove5cr: bp.aatoAbove5cr, approvedAt: bp.approvedAt,
@@ -152,7 +153,7 @@ export function registerPartnerHubRoutes(app: Express) {
         try {
             const ctx = (req as HubRequest).hub!;
             const r = await PartnerHubService.setBank(ctx.businessPartnerId, req.body);
-            await recordAudit({ entityType: 'business_partner', entityId: ctx.businessPartnerId, action: 'hub_bank_set', changedBy: ctx.adminUserId, metadata: { status: r.check.status, last4: r.partner.bankAccountNumber?.slice(-4) } });
+            await recordAudit({ entityType: 'business_partner', entityId: ctx.businessPartnerId, action: 'hub_bank_set', changedBy: ctx.adminUserId, metadata: { status: r.check.status, last4: piiLast4(r.partner, 'bankAccountNumber') } });
             res.json({
                 success: true,
                 message: r.check.status === 'verified' ? 'Bank account verified.' : r.check.status === 'failed' ? r.check.reason : r.check.reason,
@@ -172,7 +173,7 @@ export function registerPartnerHubRoutes(app: Express) {
             res.json({
                 success: true,
                 data: {
-                    current: bp?.bankAccountNumber ? { beneficiaryName: bp.beneficiaryName, last4: bp.bankAccountNumber.slice(-4), ifsc: bp.bankIfsc, status: bp.bankStatus, verifiedAt: bp.bankVerifiedAt } : null,
+                    current: piiOf(bp, 'bankAccountNumber') ? { beneficiaryName: bp.beneficiaryName, last4: piiLast4(bp, 'bankAccountNumber'), ifsc: bp.bankIfsc, status: bp.bankStatus, verifiedAt: bp.bankVerifiedAt } : null,
                     requests: requests.map(partnerView),
                     canRequest: can(ctx.role, 'team:manage'),
                 },
@@ -195,7 +196,7 @@ export function registerPartnerHubRoutes(app: Express) {
                 beneficiaryName: String(b.beneficiaryName ?? ''), accountNumber: String(b.accountNumber ?? ''), ifsc: String(b.ifsc ?? ''), reason: String(b.reason ?? ''),
                 proof: { url: up.url, fileName: req.file.originalname ?? null },
             });
-            await recordAudit({ entityType: 'business_partner', entityId: ctx.businessPartnerId, action: 'hub_bank_change_requested', changedBy: ctx.adminUserId, metadata: { requestId: r.row.id, last4: r.row.accountNumber.slice(-4), ifsc: r.row.ifsc, check: r.check.status } });
+            await recordAudit({ entityType: 'business_partner', entityId: ctx.businessPartnerId, action: 'hub_bank_change_requested', changedBy: ctx.adminUserId, metadata: { requestId: r.row.id, last4: piiLast4(r.row, 'accountNumber'), ifsc: r.row.ifsc, check: r.check.status } });
             res.status(201).json({
                 success: true,
                 message: r.check.status === 'failed'
@@ -364,7 +365,7 @@ export function registerPartnerHubRoutes(app: Express) {
                     appliedVia: bp.appliedVia, submittedAt: bp.submittedAt, hubPlan: bp.hubPlan, aatoAbove5cr: bp.aatoAbove5cr,
                     fieldFeePercent: bp.fieldFeePercent == null ? null : Number(bp.fieldFeePercent), fieldTier: bp.fieldTier,
                     sellerTier: bp.sellerTier, sellerTierLocked: bp.sellerTierLocked, sellerScore: bp.sellerScore, delhiveryPickupName: bp.delhiveryPickupName,
-                    gstin: bp.gstin, gstinStatus: bp.gstinStatus, stateName: bp.stateName, pan: bp.pan, panStatus: bp.panStatus,
+                    gstin: bp.gstin, gstinStatus: bp.gstinStatus, stateName: bp.stateName, pan: piiOf(bp, 'pan'), panStatus: bp.panStatus,
                     coveragePincodes: bp.coveragePincodes ?? [],
                     hasHubLogin: !!bp.adminUserId,
                     modules: await PartnerHubService.modulesOf(bp),
@@ -401,14 +402,14 @@ export function registerPartnerHubRoutes(app: Express) {
             }
             if (status === 'verified' && doc.docType === 'bank_proof') {
                 const bp = await BusinessPartnerService.byId(doc.businessPartnerId);
-                if (!bp?.bankAccountNumber) {
+                if (!piiOf(bp, 'bankAccountNumber')) {
                     message = 'Cheque verified. The partner has not entered bank details yet, so the bank account is still not verified.';
                 } else if (bp.bankStatus !== 'verified') {
                     if (admin.role === SYSTEM_ROLES.SUPER_ADMIN) {
                         const reference = `cheque matched (document #${doc.id})`;
                         await PartnerHubService.markBankVerified(bp.id, admin.userId, reference);
                         await recordAudit({ entityType: 'business_partner', entityId: bp.id, action: 'hub_bank_verified_manual', changedBy: admin.userId, metadata: { reference } });
-                        message = `Cheque verified, and the bank account ending ${bp.bankAccountNumber.slice(-4)} is now verified.`;
+                        message = `Cheque verified, and the bank account ending ${piiLast4(bp, 'bankAccountNumber')} is now verified.`;
                     } else {
                         message = 'Cheque verified. The bank account still needs a super admin to mark it verified.';
                     }
@@ -448,11 +449,11 @@ export function registerPartnerHubRoutes(app: Express) {
             const { PartnerBankChangeService, adminView } = await import('../services/partner-bank-change.service');
             if (decision === 'approve') {
                 const r = await PartnerBankChangeService.approve(bpId, id, admin.userId, note);
-                await recordAudit({ entityType: 'business_partner', entityId: bpId, action: 'hub_bank_change_approved', changedBy: admin.userId, metadata: { requestId: id, from: r.request.previousLast4, to: r.request.accountNumber.slice(-4), ifsc: r.request.ifsc, note } });
+                await recordAudit({ entityType: 'business_partner', entityId: bpId, action: 'hub_bank_change_approved', changedBy: admin.userId, metadata: { requestId: id, from: r.request.previousLast4, to: piiLast4(r.request, 'accountNumber'), ifsc: r.request.ifsc, note } });
                 // Replacing an account (there was one before): alert the partner, hold payouts 24 h.
                 const { PayoutGuard } = await import('../services/payout-guard.service');
-                const hold = await PayoutGuard.partnerChanged(bpId, { kind: 'bank', byAdminId: admin.userId, from: r.request.previousLast4, to: r.request.accountNumber });
-                return res.json({ success: true, message: `Approved. Payouts now go to the account ending ${r.request.accountNumber.slice(-4)}${hold ? `, from ${hold.until.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })} (24-hour safety hold)` : ''}.`, data: adminView(r.request) });
+                const hold = await PayoutGuard.partnerChanged(bpId, { kind: 'bank', byAdminId: admin.userId, from: r.request.previousLast4, to: piiOf(r.request, 'accountNumber') });
+                return res.json({ success: true, message: `Approved. Payouts now go to the account ending ${piiLast4(r.request, 'accountNumber')}${hold ? `, from ${hold.until.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })} (24-hour safety hold)` : ''}.`, data: adminView(r.request) });
             }
             const row = await PartnerBankChangeService.reject(bpId, id, admin.userId, note);
             await recordAudit({ entityType: 'business_partner', entityId: bpId, action: 'hub_bank_change_rejected', changedBy: admin.userId, metadata: { requestId: id, note } });

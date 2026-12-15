@@ -48,6 +48,7 @@ import { loadSellerDetails } from './invoice-generator';
 import { withTransaction } from '../lib/transaction';
 import logger from '../lib/logger';
 import { nowFilledMs } from '../lib/db-time';
+import { piiOf } from '../lib/pii-fields';
 
 const FLOW: Record<string, string[]> = {
     placed: ['confirmed', 'cancelled'], confirmed: ['packed', 'dispatched', 'cancelled'], packed: ['dispatched', 'cancelled'],
@@ -794,13 +795,13 @@ export class MarketplaceService {
         const from = new Date(`${month}-01T00:00:00+05:30`);
         const [y, m] = month.split('-').map(Number);
         const to = new Date(Date.UTC(y, m, 1) - 330 * 60_000);
-        const rows = await db.select({ o: sellerOrders, gstin: businessPartners.gstin, name: businessPartners.legalName, pan: businessPartners.pan, state: businessPartners.stateCode })
+        const rows = await db.select({ o: sellerOrders, gstin: businessPartners.gstin, name: businessPartners.legalName, pan: businessPartners.pan, panEnc: businessPartners.panEnc, state: businessPartners.stateCode })
             .from(sellerOrders).innerJoin(businessPartners, eq(businessPartners.id, sellerOrders.sellerPartnerId))
             .where(and(isNotNull(sellerOrders.settledAt), gte(sellerOrders.settledAt, from), lt(sellerOrders.settledAt, to)));
         const by = new Map<string, { gstin: string | null; name: string; pan: string | null; orders: number; taxable: number; tcs: number; tds: number }>();
         for (const r of rows) {
             const k = r.gstin ?? `#${r.o.sellerPartnerId}`;
-            const a = by.get(k) ?? { gstin: r.gstin, name: r.name, pan: r.pan, orders: 0, taxable: 0, tcs: 0, tds: 0 };
+            const a = by.get(k) ?? { gstin: r.gstin, name: r.name, pan: piiOf(r, 'pan'), orders: 0, taxable: 0, tcs: 0, tds: 0 };
             a.orders++; a.taxable += r.o.taxablePaise; a.tcs += r.o.tcsPaise; a.tds += r.o.tdsPaise;
             by.set(k, a);
         }

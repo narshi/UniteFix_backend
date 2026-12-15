@@ -27,6 +27,7 @@ import { recordAudit } from '../lib/audit';
 import logger from '../lib/logger';
 import { holdFrom } from './payout-guard.service';
 import { SecondApproval, ApprovalError } from './second-approval.service';
+import { piiOf, piiLast4 } from '../lib/pii-fields';
 
 export const PAYOUT_SCHEDULES = ['weekly', 'fortnightly', 'monthly', 'on_request'] as const;
 export type PayoutSchedule = typeof PAYOUT_SCHEDULES[number];
@@ -89,7 +90,7 @@ export class PartnerPayouts {
         return {
             settings: this.settingsOf(bp),
             owed: r2(position.payout), offset: r2(position.offset),
-            bankReady: bp.bankStatus === 'verified' && !!bp.bankAccountNumber, bankLast4: bp.bankAccountNumber?.slice(-4) ?? null,
+            bankReady: bp.bankStatus === 'verified' && !!piiOf(bp, 'bankAccountNumber'), bankLast4: piiLast4(bp, 'bankAccountNumber'),
             openRequest: open ? { id: open.id, at: open.createdAt, note: open.note } : null,
             runs: runs.map(r => ({ id: r.id, code: r.runCode, status: r.status, amount: r2(r.payoutPaise), origin: r.origin, reference: r.payoutReference, at: r.paidAt ?? r.createdAt, failure: r.failureReason })),
         };
@@ -100,7 +101,7 @@ export class PartnerPayouts {
         const bp = await BusinessPartnerService.byId(bpId);
         if (!bp || bp.status !== 'active') throw new HubError('Payouts start once your account is approved.', 'NOT_ACTIVE', 409);
         if (bp.payoutsOnHold) throw new HubError(`Payouts are on hold: ${bp.payoutHoldReason ?? 'contact UniteFix'}.`, 'ON_HOLD', 409);
-        if (!(bp.bankStatus === 'verified' && bp.bankAccountNumber)) throw new HubError('Your bank account is not verified yet. UniteFix pays only into a verified account.', 'BANK_NOT_VERIFIED', 409);
+        if (!(bp.bankStatus === 'verified' && piiOf(bp, 'bankAccountNumber'))) throw new HubError('Your bank account is not verified yet. UniteFix pays only into a verified account.', 'BANK_NOT_VERIFIED', 409);
         const position = await SettlementService.position(bpId);
         if (position.payout <= 0) throw new HubError('Nothing is due to you right now.', 'NOTHING_DUE', 409);
         let reqRow: typeof partnerPayoutRequests.$inferSelect;
@@ -220,7 +221,7 @@ export class PartnerPayouts {
         let drafted = 0, paid = 0, waiting = 0;
         for (const bp of bps) {
             if (!isDue(bp.payoutSchedule, now)) continue;
-            if (!(bp.bankStatus === 'verified' && bp.bankAccountNumber)) continue;
+            if (!(bp.bankStatus === 'verified' && piiOf(bp, 'bankAccountNumber'))) continue;
             const [already] = await db.select({ id: settlementRuns.id }).from(settlementRuns).where(and(eq(settlementRuns.businessPartnerId, bp.id),
                 sql`(${settlementRuns.status} IN ('draft', 'processing') OR (${settlementRuns.origin} = 'schedule' AND ${settlementRuns.createdAt} >= ${startOfDayUtc}))`)).limit(1);
             if (already) continue;

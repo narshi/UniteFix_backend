@@ -19,6 +19,7 @@ import { HubError, PartnerHubService } from './partner-hub.service';
 import { verifyBankAccount } from './kyc.service';
 import { withTransaction } from '../lib/transaction';
 import logger from '../lib/logger';
+import { piiOf, piiSet, samePii } from '../lib/pii-fields';
 
 type Row = typeof partnerBankChangeRequests.$inferSelect;
 const last4 = (a: string | null | undefined) => (a ? a.slice(-4) : null);
@@ -26,14 +27,14 @@ const last4 = (a: string | null | undefined) => (a ? a.slice(-4) : null);
 /** What the partner sees: never the full account number back. */
 export function partnerView(r: Row) {
     return {
-        id: r.id, status: r.status, beneficiaryName: r.beneficiaryName, last4: last4(r.accountNumber), ifsc: r.ifsc,
+        id: r.id, status: r.status, beneficiaryName: r.beneficiaryName, last4: last4(piiOf(r, 'accountNumber')), ifsc: r.ifsc,
         reason: r.reason, checkStatus: r.checkStatus, decisionNote: r.decisionNote, createdAt: r.createdAt, decidedAt: r.decidedAt,
     };
 }
 
 /** What staff see: the full number, to match against the proof. */
 export function adminView(r: Row) {
-    return { ...partnerView(r), accountNumber: r.accountNumber, proofUrl: r.proofUrl, proofFileName: r.proofFileName, checkNameAtBank: r.checkNameAtBank, previousLast4: r.previousLast4, previousIfsc: r.previousIfsc };
+    return { ...partnerView(r), accountNumber: piiOf(r, 'accountNumber'), proofUrl: r.proofUrl, proofFileName: r.proofFileName, checkNameAtBank: r.checkNameAtBank, previousLast4: r.previousLast4, previousIfsc: r.previousIfsc };
 }
 
 export class PartnerBankChangeService {
@@ -66,7 +67,7 @@ export class PartnerBankChangeService {
         if (!/^\d{9,18}$/.test(acct)) throw new HubError('Account number must be 9 to 18 digits.', 'BAD_ACCOUNT');
         if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) throw new HubError('IFSC must be 4 letters, a zero, then 6 letters or digits.', 'BAD_IFSC');
         if (reason.length < 5) throw new HubError('Say why the account is changing (for example, "moved to our new current account").', 'REASON_REQUIRED');
-        if (bp.bankAccountNumber === acct && bp.bankIfsc === ifsc) throw new HubError('That is already your account. Nothing to change.', 'SAME_ACCOUNT', 409);
+        if (samePii(piiOf(bp, 'bankAccountNumber'), acct) && bp.bankIfsc === ifsc) throw new HubError('That is already your account. Nothing to change.', 'SAME_ACCOUNT', 409);
         const [open] = await db.select({ id: partnerBankChangeRequests.id }).from(partnerBankChangeRequests)
             .where(and(eq(partnerBankChangeRequests.businessPartnerId, bpId), eq(partnerBankChangeRequests.status, 'pending'))).limit(1);
         if (open) throw new HubError('You already have a request waiting. Cancel it first to send a different one.', 'ALREADY_OPEN', 409);
@@ -75,11 +76,11 @@ export class PartnerBankChangeService {
         const check = await verifyBankAccount({ accountNumber: acct, ifsc, name });
         try {
             const [row] = await db.insert(partnerBankChangeRequests).values({
-                businessPartnerId: bpId, beneficiaryName: name, accountNumber: acct, ifsc, reason: reason.slice(0, 500),
+                businessPartnerId: bpId, beneficiaryName: name, accountNumber: acct, ...piiSet('accountNumber', acct), ifsc, reason: reason.slice(0, 500),
                 proofUrl: input.proof.url, proofFileName: input.proof.fileName?.slice(0, 160) ?? null,
                 checkStatus: check.status, checkNameAtBank: check.status === 'verified' ? check.nameAtBank : null,
                 checkReference: 'reference' in check ? check.reference : null,
-                previousLast4: last4(bp.bankAccountNumber), previousIfsc: bp.bankIfsc,
+                previousLast4: last4(piiOf(bp, 'bankAccountNumber')), previousIfsc: bp.bankIfsc,
                 requestedByAdminUserId: adminUserId,
             }).returning();
             logger.info(`[HUB] Bank change requested by partner #${bpId} (request #${row.id}, check ${check.status})`);
@@ -110,7 +111,7 @@ export class PartnerBankChangeService {
                 .where(and(eq(partnerBankChangeRequests.id, id), eq(partnerBankChangeRequests.businessPartnerId, bpId), eq(partnerBankChangeRequests.status, 'pending'))).returning();
             if (!req) throw new HubError('This request is no longer waiting.', 'NOT_OPEN', 409);
             const [bp] = await tx.update(businessPartners).set({
-                beneficiaryName: req.beneficiaryName, bankAccountNumber: req.accountNumber, bankIfsc: req.ifsc,
+                beneficiaryName: req.beneficiaryName, ...piiSet('bankAccountNumber', piiOf(req, 'accountNumber')), bankIfsc: req.ifsc,
                 bankStatus: 'verified', bankVerifiedAt: new Date(),
                 bankVerificationRef: `change #${req.id}: ${n}`.slice(0, 120),
                 bankHolderNameAtBank: req.checkNameAtBank,

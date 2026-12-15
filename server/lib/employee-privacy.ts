@@ -24,6 +24,8 @@ export function maskLast4(value: unknown): string | null {
     return `••••${s.slice(-4)}`;
 }
 
+import { piiOf } from './pii-fields';
+
 type Caps = Set<string> | undefined | null;
 
 /** An admin's capabilities, as authenticateAdmin attaches them. */
@@ -42,9 +44,15 @@ export function redactEmployee<T extends Record<string, any>>(row: T, caps?: Cap
     if (!row || typeof row !== 'object') return row;
     const out: Record<string, any> = { ...row };
     for (const f of NUMBER_FIELDS) {
-        if (f in out) out[f] = maskLast4(out[f]);
-        // The encrypted copy and its lookup fingerprint (security 3.1) never leave the server.
+        // From the encrypted copy when there is one (security 3.1), masked either way.
+        if (f in out || `${f}Enc` in out) out[f] = maskLast4(piiOf(row, f));
+        // The encrypted copy and its lookup fingerprint never leave the server.
         delete out[`${f}Enc`]; delete out[`${f}Hash`];
+    }
+    // Aadhaar: only the last four digits are kept (security 3.1, decided 15 Dec 2026).
+    if ('aadhaarLast4' in out) {
+        if (out.aadhaarLast4) out.aadhaarNumber = `••••${out.aadhaarLast4}`;
+        delete out.aadhaarLast4;
     }
     const mayCheckDocuments = !!caps?.has('employees:manage');
     out.hasAadhaarDoc = !!row.aadhaarDocUrl;

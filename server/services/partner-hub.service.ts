@@ -27,6 +27,7 @@ import { withTransaction } from '../lib/transaction';
 import { BusinessPartnerService } from './business-partner.service';
 import { verifyBankAccount } from './kyc.service';
 import logger from '../lib/logger';
+import { piiOf, piiSet } from '../lib/pii-fields';
 
 type BusinessPartner = typeof businessPartners.$inferSelect;
 
@@ -240,7 +241,7 @@ export class PartnerHubService {
                 partnerCode,
                 legalName: (input.legalName || input.businessName).trim(),
                 displayName: input.businessName.trim(),
-                gstin, pan,
+                gstin, ...piiSet('pan', pan),
                 contactName: input.contactName.trim(),
                 contactPhone: phone,
                 contactEmail: email,
@@ -295,19 +296,19 @@ export class PartnerHubService {
             { key: 'details', label: 'Business details', done: !!(bp.legalName && bp.contactPhone && bp.contactEmail), detail: bp.displayName },
             { key: 'gstin', label: 'GSTIN', done: !bp.gstin || bp.gstinStatus === 'format_ok' || bp.gstinStatus === 'verified',
               detail: bp.gstin ? `${bp.gstin} · ${bp.stateName ?? ''} · ${bp.gstinStatus === 'verified' ? 'verified' : 'format and check digit OK'}` : 'Not registered — goods and B2B credit need a GSTIN' },
-            { key: 'pan', label: 'PAN', done: bp.panStatus === 'format_ok' || bp.panStatus === 'verified', detail: bp.pan ?? 'Missing' },
+            { key: 'pan', label: 'PAN', done: bp.panStatus === 'format_ok' || bp.panStatus === 'verified', detail: piiOf(bp, 'pan') ?? 'Missing' },
             { key: 'bank', label: 'Bank account', done: bp.bankStatus === 'verified',
-              detail: bp.bankAccountNumber ? `A/c ending ${bp.bankAccountNumber.slice(-4)} · ${bp.bankStatus}` : 'Not added' },
+              detail: piiOf(bp, 'bankAccountNumber') ? `A/c ending ${piiOf(bp, 'bankAccountNumber')!.slice(-4)} · ${bp.bankStatus}` : 'Not added' },
             { key: 'documents', label: 'Documents', done: docStatus.filter(d => d.required).every(d => d.done),
               detail: `${docStatus.filter(d => d.required && d.done).length} of ${docStatus.filter(d => d.required).length} required uploaded` },
             { key: 'agreements', label: 'Agreement', done: agreements.every(a => a.accepted),
               detail: `${agreements.filter(a => a.accepted).length} of ${agreements.length} accepted` },
         ];
-        const readyToSubmit = steps.every(s => s.key === 'bank' || s.done) && !!bp.bankAccountNumber;
+        const readyToSubmit = steps.every(s => s.key === 'bank' || s.done) && !!piiOf(bp, 'bankAccountNumber');
         return {
             status: bp.status, submittedAt: bp.submittedAt, rejectionReason: bp.rejectionReason,
             verticals, steps, documents: docStatus, agreements, readyToSubmit,
-            bank: { beneficiaryName: bp.beneficiaryName, last4: bp.bankAccountNumber?.slice(-4) ?? null, ifsc: bp.bankIfsc, status: bp.bankStatus, nameAtBank: bp.bankHolderNameAtBank },
+            bank: { beneficiaryName: bp.beneficiaryName, last4: piiOf(bp, 'bankAccountNumber')?.slice(-4) ?? null, ifsc: bp.bankIfsc, status: bp.bankStatus, nameAtBank: bp.bankHolderNameAtBank },
         };
     }
 
@@ -329,7 +330,7 @@ export class PartnerHubService {
 
         // Saving the same account again (say, the onboarding form resubmitted)
         // keeps a verification staff already made; only a new account resets it.
-        if (bp.bankStatus === 'verified' && bp.bankAccountNumber === acct && bp.bankIfsc === ifsc) {
+        if (bp.bankStatus === 'verified' && piiOf(bp, 'bankAccountNumber') === acct && bp.bankIfsc === ifsc) {
             const [kept] = await db.update(businessPartners).set({ beneficiaryName: input.beneficiaryName.trim(), updatedAt: new Date() })
                 .where(eq(businessPartners.id, bpId)).returning();
             return { partner: kept, check: { status: 'verified' as const, nameAtBank: bp.bankHolderNameAtBank ?? null, reference: bp.bankVerificationRef ?? null } };
@@ -338,7 +339,7 @@ export class PartnerHubService {
         const check = await verifyBankAccount({ accountNumber: acct, ifsc, name: input.beneficiaryName });
         const [updated] = await db.update(businessPartners).set({
             beneficiaryName: input.beneficiaryName.trim(),
-            bankAccountNumber: acct,
+            ...piiSet('bankAccountNumber', acct),
             bankIfsc: ifsc,
             bankStatus: check.status === 'verified' ? 'verified' : check.status === 'failed' ? 'failed' : 'pending',
             bankVerifiedAt: check.status === 'verified' ? new Date() : null,

@@ -156,6 +156,8 @@ export const employees = pgTable("employees", {
   // Encrypted copies + lookup fingerprints (security 3.1; server/lib/pii-box.ts). Filled by PiiSeal.
   aadhaarNumberEnc: text("aadhaar_number_enc"),
   aadhaarNumberHash: text("aadhaar_number_hash"),
+  // Aadhaar is kept as its last four digits only (security 3.1); the full number goes in stage 3.
+  aadhaarLast4: text("aadhaar_last4"),
   panNumber: text("pan_number"),
   panNumberEnc: text("pan_number_enc"),
   panNumberHash: text("pan_number_hash"),

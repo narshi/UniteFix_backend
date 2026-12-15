@@ -22,6 +22,7 @@ import { newsPapers, newsEditions, newsFollows, newsReads, newsAlerts, newsAlert
 import { HubError, type HubContext } from './partner-hub.service';
 import { configService } from './config.service';
 import logger from '../lib/logger';
+import { piiOf, piiEquals } from '../lib/pii-fields';
 
 type Ctx = Pick<HubContext, 'businessPartnerId' | 'adminUserId'>;
 const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
@@ -106,8 +107,8 @@ export class NewsPro {
         if (p.status !== 'live') return 'The free trial starts once UniteFix has put your paper live.';
         const [paid] = await db.select({ id: newsArchivePlans.id }).from(newsArchivePlans).where(and(eq(newsArchivePlans.paperId, p.id), eq(newsArchivePlans.status, 'paid'))).limit(1);
         if (paid) return 'Your paper already has had a paid plan.';
-        const [me] = await db.select({ gstin: businessPartners.gstin, pan: businessPartners.pan, phone: businessPartners.contactPhone }).from(businessPartners).where(eq(businessPartners.id, p.businessPartnerId)).limit(1);
-        const same = [me?.gstin ? eq(businessPartners.gstin, me.gstin) : null, me?.pan ? eq(businessPartners.pan, me.pan) : null, me?.phone ? eq(businessPartners.contactPhone, me.phone) : null].filter(Boolean) as any[];
+        const [me] = await db.select({ gstin: businessPartners.gstin, pan: businessPartners.pan, panEnc: businessPartners.panEnc, phone: businessPartners.contactPhone }).from(businessPartners).where(eq(businessPartners.id, p.businessPartnerId)).limit(1);
+        const same = [me?.gstin ? eq(businessPartners.gstin, me.gstin) : null, piiOf(me, 'pan') ? piiEquals(businessPartners.pan, businessPartners.panHash, piiOf(me, 'pan')!) : null, me?.phone ? eq(businessPartners.contactPhone, me.phone) : null].filter(Boolean) as any[];
         if (same.length) {
             const [other] = await db.select({ id: newsPapers.id }).from(newsPapers).innerJoin(businessPartners, eq(businessPartners.id, newsPapers.businessPartnerId))
                 .where(and(ne(newsPapers.id, p.id), isNotNull(newsPapers.proTrialStartedAt), or(...same))).limit(1);
