@@ -70,6 +70,17 @@
 -keepclasseswithmembers class * {
     public void onPayment*(...);
 }
+
+# ---------------------------------------------------------------------------
+# Cashfree (react-native-cashfree-pg-sdk + com.cashfree.pg:api). The RN bridge
+# module is found by name from JavaScript and the SDK reports results through
+# callbacks and a web checkout; neither ships its own keep rules. Stripped,
+# the customer pays and the app never hears about it (the server still
+# settles it from Cashfree, but the screen would not).
+# ---------------------------------------------------------------------------
+-keep class com.reactnativecashfreepgsdk.** { *; }
+-keep class com.cashfree.** { *; }
+-dontwarn com.cashfree.**
 # Razorpay's guide asks for this specifically; inlining breaks its callback
 # dispatch.
 -optimizations !method/inlining/*
