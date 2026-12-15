@@ -112,6 +112,25 @@ export class CashfreePgWebhook {
                 catch (e: any) { logger.warn(`[CASHFREE_PG] sweep: order ${orderId} not checked: ${e?.message}`); }
             }
         }
+        // Cashfree refunds still waiting (the dashboard offers no refund webhook for every account): asked for, and
+        // recorded exactly as REFUND_STATUS_WEBHOOK would be. Refunds from the last 15 days.
+        const waiting = await db.execute(sql`
+            SELECT i.razorpay_order_id AS order_id, i.metadata->>'refundId' AS refund_id
+              FROM payment_transactions i
+             WHERE i.event_type = 'refund_initiated' AND i.razorpay_payment_id LIKE 'cfpay\\_%'
+               AND i.razorpay_order_id IS NOT NULL AND i.created_at > NOW() - INTERVAL '15 days'
+               AND NOT EXISTS (SELECT 1 FROM payment_transactions d
+                                WHERE d.event_type IN ('refund_processed', 'refund_failed') AND d.metadata->>'refundId' = i.metadata->>'refundId')
+             LIMIT 100`);
+        for (const r of ((waiting as any).rows ?? waiting) as Array<{ order_id: string; refund_id: string }>) {
+            if (!r.refund_id) continue;
+            checked++;
+            try {
+                const rf = await CashfreePg.fetchRefund(r.order_id, r.refund_id);
+                const res = await this.refundEvent(rf);
+                if (/processed|failed/.test(res)) changed++;
+            } catch (e: any) { logger.warn(`[CASHFREE_PG] sweep: refund ${r.refund_id} not checked: ${e?.message}`); }
+        }
         if (changed) logger.info(`[CASHFREE_PG] sweep applied ${changed} of ${checked} open Cashfree payment(s)`);
         return { checked, changed };
     }

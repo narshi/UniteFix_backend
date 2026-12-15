@@ -209,6 +209,10 @@ export class CashfreePg {
             `refund:${refundId}`,
         );
     }
+    static fetchRefund(orderId: string, refundId: string) {
+        return this.call<{ refund_id: string; order_id: string; refund_status: string; refund_amount: number | string; refund_arn?: string | null }>(
+            'GET', `/orders/${encodeURIComponent(orderId)}/refunds/${encodeURIComponent(refundId)}`);
+    }
     static newRefundId(tag: string) { return this.safeId(`rf_${tag}_${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`, 40); }
 
     // ── Webhooks ─────────────────────────────────────────────────────────

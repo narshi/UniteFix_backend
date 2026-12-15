@@ -135,10 +135,23 @@ async function main() {
         const again = await PaymentService.refundBookingCharge(sr1.id, { reason: 'QA cancel' });
         check('refund: a second refund is not sent', again.alreadyRefunded === true && refunds.length === 1);
         const refundEvent = { type: 'REFUND_STATUS_WEBHOOK', data: { refund: { refund_id: refunds[0].refundId, order_id: orderId, refund_amount: fee, refund_status: 'SUCCESS', refund_arn: `ARNQA${stamp}` } } };
+        const done = () => db.select().from(paymentTransactions).where(and(eq(paymentTransactions.eventType, 'refund_processed' as any), sql`${paymentTransactions.metadata}->>'refundId' = ${refunds[0].refundId}`));
+        // No refund webhook (not every Cashfree account can subscribe to one): the sweep asks Cashfree.
+        let asked: string[] = [];
+        CashfreePg.fetchRefund = async (o: string, r: string) => { asked.push(`${o}/${r}`); return { ...refundEvent.data.refund, refund_status: 'PENDING' }; };
+        await CashfreePgWebhook.sweep();
+        check('sweep: a Cashfree refund still pending is asked about, nothing recorded yet', asked.includes(`${orderId}/${refunds[0].refundId}`) && (await done()).length === 0, JSON.stringify(asked));
+        CashfreePg.fetchRefund = async () => refundEvent.data.refund;
+        await CashfreePgWebhook.sweep();
+        const d1 = await done();
+        check('sweep: once Cashfree says SUCCESS, the refund is recorded against the booking, with the bank reference', d1.length === 1 && d1[0].serviceRequestId === sr1.id && (d1[0].metadata as any)?.reference === `ARNQA${stamp}`, JSON.stringify(d1));
+        asked = [];
+        CashfreePg.fetchRefund = async (o: string, r: string) => { asked.push(r); return refundEvent.data.refund; };
+        await CashfreePgWebhook.sweep();
+        check('sweep: a recorded refund is not asked about again', !asked.includes(refunds[0].refundId));
         const rh = await hook(refundEvent);
         await hook(refundEvent);
-        const done = await db.select().from(paymentTransactions).where(and(eq(paymentTransactions.eventType, 'refund_processed' as any), sql`${paymentTransactions.metadata}->>'refundId' = ${refunds[0].refundId}`));
-        check('refund webhook: recorded once against the booking, with the bank reference', rh.status === 200 && done.length === 1 && done[0].serviceRequestId === sr1.id && (done[0].metadata as any)?.reference === `ARNQA${stamp}`, JSON.stringify(done));
+        check('refund webhook too (if it is ever subscribed): still recorded once', rh.status === 200 && (await done()).length === 1);
         check('refund webhook: PENDING is acknowledged and ignored', (await hook({ type: 'REFUND_STATUS_WEBHOOK', data: { refund: { refund_id: 'rf_x', refund_status: 'PENDING' } } })).status === 200);
 
         // ── expired, and the sweep ──
