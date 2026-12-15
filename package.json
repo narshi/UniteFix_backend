@@ -94,6 +94,7 @@
     "smoke:partner-mobile-login": "tsx scripts/smoke-partner-mobile-login.ts",
     "smoke:refund-status": "tsx scripts/smoke-refund-status.ts",
     "smoke:security-fixes": "tsx scripts/smoke-security-fixes.ts",
+    "smoke:wallet-recon": "tsx scripts/smoke-wallet-recon.ts",
     "smoke:provider-choice": "tsx scripts/smoke-provider-choice.ts",
     "smoke:partner-link": "tsx scripts/smoke-partner-link.ts",
     "smoke:booking-bands": "tsx scripts/smoke-booking-bands.ts",

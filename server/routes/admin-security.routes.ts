@@ -4,6 +4,7 @@
  * Staff (under /api/admin, so the global authenticateAdmin + capability guard
  * already ran — 'accounts' area: view to look, manage to act):
  *   GET  /api/admin/security/rate-limits           super admin: what the limits are seeing
+ *   GET  /api/admin/security/wallet-recon          super admin: wallets that disagree with their ledger (?partnerId=)
  *   POST /api/admin/admins/:id/unlock              end a login lock-out early
  *   GET  /api/admin/security/sessions              ?userId= | ?adminUserId= | ?phone=
  *   POST /api/admin/security/sessions/:id/end      sign one device out
@@ -41,6 +42,16 @@ function intOrNull(v: unknown): number | null {
 export function registerAdminSecurityRoutes(app: Express) {
     app.get('/api/admin/security/rate-limits', authenticateAdmin, requireSuperAdmin, (_req: Request, res: Response, next: NextFunction) => {
         try { res.json({ success: true, data: rateLimitReport() }); } catch (e) { next(e); }
+    });
+
+    // Read-only: every wallet that disagrees with its ledger, with each issue in
+    // full (entry numbers, dates, amounts). ?partnerId= for one wallet.
+    app.get('/api/admin/security/wallet-recon', authenticateAdmin, requireSuperAdmin, async (req: Request, res: Response, next: NextFunction) => {
+        try {
+            const { reconcileWallets } = await import('../services/wallet-reconciliation.service');
+            const pid = Number(req.query.partnerId);
+            res.json({ success: true, data: await reconcileWallets(Number.isInteger(pid) && pid > 0 ? pid : undefined) });
+        } catch (e) { next(e); }
     });
 
     app.post('/api/admin/admins/:id/unlock', authenticateAdmin, async (req: Request, res: Response, next: NextFunction) => {

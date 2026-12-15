@@ -41,7 +41,8 @@ export interface WalletIssue {
     | 'NEGATIVE_BALANCE'       // should never happen
     | 'BALANCE_WITHOUT_LEDGER' // money present, no v2 history at all
     | 'OVERDUE_HOLD'           // past its release date, still held
-    | 'V1_ONLY_ACTIVITY';      // history the partner's app cannot show them
+    | 'V1_ONLY_ACTIVITY'       // history the partner's app cannot show them
+    | 'UNRECORDED_RELEASE';    // a release moved money correctly but wrote no ledger row (info)
     severity: Severity;
     detail: string;
     expected?: string;
@@ -95,7 +96,7 @@ export async function reconcileWallets(partnerId?: number): Promise<Reconciliati
     const reports: WalletReport[] = [];
     const totals: Record<string, number> = {
         HOLD_MISMATCH: 0, LEDGER_BREAK: 0, NEGATIVE_BALANCE: 0,
-        BALANCE_WITHOUT_LEDGER: 0, OVERDUE_HOLD: 0, V1_ONLY_ACTIVITY: 0,
+        BALANCE_WITHOUT_LEDGER: 0, OVERDUE_HOLD: 0, V1_ONLY_ACTIVITY: 0, UNRECORDED_RELEASE: 0,
     };
     let totalHoldDrift = 0;
 
@@ -106,7 +107,7 @@ export async function reconcileWallets(partnerId?: number): Promise<Reconciliati
         const held = money(w.balance_hold);
 
         const v2 = rows(await db.execute(sql`
-            SELECT id, transaction_type, amount, is_released, release_date, created_at,
+            SELECT id, transaction_type, amount, is_released, release_date, created_at, parent_transaction_id,
                    balance_available_before, balance_available_after,
                    balance_hold_before, balance_hold_after
               FROM wallet_transactions_v2
@@ -141,21 +142,71 @@ export async function reconcileWallets(partnerId?: number): Promise<Reconciliati
         //       balance that moved with nothing recording it — exactly the drift
         //       this exists to find. Reported once, at the first break: every
         //       later row inherits the same offset and is downstream noise.
-        for (let i = 1; i < v2.length; i++) {
-            const prev = v2[i - 1], cur = v2[i];
-            const gap = r2(money(cur.balance_available_before) - money(prev.balance_available_after));
-            if (Math.abs(gap) >= 0.01) {
-                issues.push({
-                    code: 'LEDGER_BREAK', severity: 'critical',
-                    detail: `Available balance moved by ₹${gap.toFixed(2)} between entry #${prev.id} `
-                        + `(${prev.transaction_type}) and #${cur.id} (${cur.transaction_type}) `
-                        + `with no ledger row recording it.`,
-                    expected: `₹${money(prev.balance_available_after).toFixed(2)}`,
-                    actual: `₹${money(cur.balance_available_before).toFixed(2)}`,
-                    diff: `${gap > 0 ? '+' : ''}₹${gap.toFixed(2)}`,
-                });
-                break;
+        //
+        //       Until 15 Dec 2026 the hourly release job moved held money to
+        //       available without writing a 'release' row (storage's own release
+        //       path always wrote one). Those moves are correct money with a
+        //       missing record. A gap that exactly equals releases due by then
+        //       with no 'release' row is that, not drift: reported as info, and
+        //       the scan carries on past it.
+        const recorded = new Set(v2.filter(t => t.transaction_type === 'release' && t.parent_transaction_id != null)
+            .map(t => Number(t.parent_transaction_id)));
+        const unrecorded = v2
+            .filter(t => t.transaction_type === 'hold_credit' && t.is_released === true && !recorded.has(Number(t.id)) && t.release_date)
+            .sort((a, b) => new Date(a.release_date).getTime() - new Date(b.release_date).getTime());
+        let used = 0;
+        const explained: number[] = [];
+        // The wallet as it stands now closes the chain: drift after the last
+        // entry is a gap between that entry's `after` and today's balance.
+        const now = v2.length ? [{ id: 'now', transaction_type: 'current balance', created_at: new Date(), balance_available_before: available }] : [];
+        const chain = [...v2, ...now];
+        for (let i = 1; i < chain.length; i++) {
+            const prev = chain[i - 1], cur = chain[i];
+            let gap = r2(money(cur.balance_available_before) - money(prev.balance_available_after));
+            if (cur.id === 'now' && Math.abs(gap) >= 0.01) {
+                // A wallet write may have committed between reading the wallet
+                // and reading its entries: read both again before believing it.
+                const [again] = rows(await db.execute(sql`
+                    SELECT w.balance_available,
+                           (SELECT t.balance_available_after FROM wallet_transactions_v2 t WHERE t.partner_id = ${pid} ORDER BY t.id DESC LIMIT 1) AS last_after,
+                           (SELECT max(t.id) FROM wallet_transactions_v2 t WHERE t.partner_id = ${pid}) AS last_id
+                      FROM partner_wallets w WHERE w.partner_id = ${pid}`));
+                if (again && Number(again.last_id) !== Number(prev.id)) continue; // a new entry arrived meanwhile; next sweep checks it
+                if (again) gap = r2(money(again.balance_available) - money(again.last_after));
             }
+            if (Math.abs(gap) < 0.01) continue;
+            // Releases due by this entry, not yet matched to an earlier gap: the
+            // shortest run of them (in due order) that adds up to the gap.
+            const due = new Date(cur.created_at).getTime();
+            let sum = 0, take = 0;
+            for (let k = used; k < unrecorded.length && new Date(unrecorded[k].release_date).getTime() <= due; k++) {
+                sum = r2(sum + money(unrecorded[k].amount));
+                if (Math.abs(sum - gap) < 0.01) { take = k - used + 1; break; }
+            }
+            if (take > 0) {
+                for (let k = used; k < used + take; k++) explained.push(Number(unrecorded[k].id));
+                used += take;
+                continue;
+            }
+            issues.push({
+                code: 'LEDGER_BREAK', severity: 'critical',
+                detail: `Available balance moved by ₹${gap.toFixed(2)} between entry #${prev.id} `
+                    + `(${prev.transaction_type}, ${new Date(prev.created_at).toISOString().slice(0, 10)}) and `
+                    + (cur.id === 'now' ? 'the wallet\'s current balance' : `#${cur.id} (${cur.transaction_type}, ${new Date(cur.created_at).toISOString().slice(0, 10)})`)
+                    + ` with no ledger row recording it.`,
+                expected: `₹${money(prev.balance_available_after).toFixed(2)}`,
+                actual: `₹${money(cur.balance_available_before).toFixed(2)}`,
+                diff: `${gap > 0 ? '+' : ''}₹${gap.toFixed(2)}`,
+            });
+            break;
+        }
+        if (explained.length) {
+            const amt = r2(unrecorded.filter(t => explained.includes(Number(t.id))).reduce((s, t) => s + money(t.amount), 0));
+            issues.push({
+                code: 'UNRECORDED_RELEASE', severity: 'info',
+                detail: `${explained.length} release${explained.length === 1 ? '' : 's'} of held earnings (₹${amt.toFixed(2)}) `
+                    + `moved the balance correctly but left no 'release' row (hourly job before 15 Dec 2026). Not drift.`,
+            });
         }
 
         // ── 3. States that should be impossible.

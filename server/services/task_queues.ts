@@ -25,10 +25,13 @@ import { BookingNotifications } from "./booking-notifications";
 import { NotificationService } from "./notification.service";
 import { reconciliationSweep } from "./wallet-reconciliation.service";
 
+/** Rows of a raw db.execute result (node-postgres shape, or an array). */
+const resultRows = (r: unknown): any[] => (r as any)?.rows ?? (Array.isArray(r) ? r : []);
+
 // ==================== JOB 1: WALLET HOLD RELEASE ====================
 /**
  * Release held wallet funds where releaseDate has passed.
- * Moves funds from balanceHold → balanceAvailable.
+ * Moves funds from balanceHold → balanceAvailable, with a 'release' ledger row.
  * Runs every hour.
  */
 export async function releaseHeldWalletFunds(): Promise<void> {
@@ -76,15 +79,42 @@ export async function releaseHeldWalletFunds(): Promise<void> {
                         .returning({ id: walletTransactionsV2.id });
                     if (!claimed) return false;
 
-                    // Move funds: hold → available
-                    await tx
-                        .update(partnerWallets)
-                        .set({
-                            balanceHold: sql`${partnerWallets.balanceHold} - ${txn.amount}`,
-                            balanceAvailable: sql`${partnerWallets.balanceAvailable} + ${txn.amount}`,
-                            updatedAt: new Date(),
-                        })
-                        .where(eq(partnerWallets.partnerId, txn.partnerId));
+                    // Move funds: hold → available, and record it. Without the
+                    // 'release' row the ledger's before/after chain jumped by the
+                    // released amount at the partner's next entry, and the wallet
+                    // check reported it as unexplained drift (LEDGER_BREAK). Same
+                    // row shape as storage.releaseHeldBalance (amount 0: the money
+                    // was already counted by the hold_credit; the row records the
+                    // move between the two balances).
+                    const [moved] = resultRows(await tx.execute(sql`
+                        WITH before AS (
+                            SELECT partner_id, balance_hold, balance_available FROM partner_wallets
+                             WHERE partner_id = ${txn.partnerId} FOR UPDATE
+                        )
+                        UPDATE partner_wallets w
+                           SET balance_hold = w.balance_hold - ${txn.amount},
+                               balance_available = w.balance_available + ${txn.amount},
+                               updated_at = now()
+                          FROM before b
+                         WHERE w.partner_id = b.partner_id
+                     RETURNING b.balance_hold AS hold_before, b.balance_available AS available_before,
+                               w.balance_hold AS hold_after, w.balance_available AS available_after`));
+                    if (moved) {
+                        await tx.insert(walletTransactionsV2).values({
+                            transactionId: `WREL-${txn.id}-${Date.now()}`,
+                            partnerId: txn.partnerId,
+                            serviceRequestId: txn.serviceRequestId,
+                            transactionType: 'release',
+                            amount: '0.00',
+                            balanceHoldBefore: String(moved.hold_before),
+                            balanceHoldAfter: String(moved.hold_after),
+                            balanceAvailableBefore: String(moved.available_before),
+                            balanceAvailableAfter: String(moved.available_after),
+                            parentTransactionId: txn.id,
+                            description: 'Released held earnings to available',
+                        });
+                    }
+                    await tx.update(walletTransactionsV2).set({ releasedAt: new Date() }).where(eq(walletTransactionsV2.id, txn.id));
 
                     logger.info(`[CRON] Released ₹${txn.amount} for partner ${txn.partnerId}, service ${txn.serviceRequestId}`);
                     return true;
