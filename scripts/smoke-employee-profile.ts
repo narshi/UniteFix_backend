@@ -39,7 +39,7 @@ async function main() {
 
         // ── 1. added by staff, then suspend / activate / verify ──
         const phone = `6${n9()}`;
-        const c = await api.post('/api/admin/servicemen/create', { partnerName: `QA Staff Added ${stamp}`, phone, partnerType: 'Individual', services: ['AC repair'], location: '581401' }, S);
+        const c = await api.post('/api/admin/servicemen/create', { partnerName: `QA Staff Added ${stamp}`, phone, partnerType: 'Individual', services: ['AC repair'], location: '581401', documentsChecked: true }, S);
         const id1 = c.body?.data?.id; if (id1) { empIds.push(id1); userIds.push(c.body.data.userId); }
         check('staff can add an expert', c.status === 201 && !!id1, `${c.status} ${JSON.stringify(c.body).slice(0, 160)}`);
         let d1 = await detail(id1);

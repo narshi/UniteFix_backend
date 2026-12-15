@@ -1013,6 +1013,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/admin/servicemen/create", async (req, res, next) => {
     try {
       const { partnerName, email, phone, password, partnerType, services, location, address } = req.body;
+      // Verified only when staff say they checked the documents (and that is
+      // recorded with their name); otherwise the expert starts pending, like
+      // every other way of joining, and is verified later with Verify.
+      const documentsChecked = req.body?.documentsChecked === true;
+      const adminId = (req as any).admin?.userId ?? null;
 
       // `location` is the pin code — same field the edit route accepts under
       // either name. Validated here so create and edit cannot disagree.
@@ -1033,8 +1038,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         phone,
         password: null as any,
         role: 'serviceman',
-        isVerified: true,
-        isActive: true,
+        isVerified: documentsChecked,
+        isActive: true,   // they can sign in either way, e.g. to upload documents
         pinCode: location ? String(location).trim() : null,
         homeAddress: address ? String(address).trim() : null
       });
@@ -1045,13 +1050,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         fullName: partnerName,
         partnerType: partnerType || 'Individual',
         services: services || [],
-        documentVerificationStatus: 'verified',
-        isActive: true,
+        documentVerificationStatus: documentsChecked ? 'verified' : 'pending',
+        isActive: documentsChecked,
+        ...(documentsChecked ? { documentVerifiedAt: new Date(), documentVerifiedBy: adminId } : {}),
         walletBalance: '0.00'
-      });
-      // Created already verified: record who, so the employee page can say so.
+      } as any);
       const { recordEmployeeCreated } = await import("./services/employee-profile.service");
-      await recordEmployeeCreated(provider.id, 'admin', { changedBy: (req as any).admin?.userId ?? null, method: 'Add expert (created verified)' });
+      await recordEmployeeCreated(provider.id, 'admin', { changedBy: adminId, method: documentsChecked ? 'Add expert (documents checked)' : 'Add expert (pending verification)' });
+      if (documentsChecked) {
+        await recordAudit({
+          entityType: 'employee', entityId: provider.id, action: 'employee_verified', changedBy: adminId,
+          fromState: null, toState: 'verified', metadata: { fullName: provider.fullName, via: 'Add expert: documents checked' },
+        });
+      }
 
       res.status(201).json({ success: true, data: provider });
     } catch (error) {
@@ -1240,6 +1251,32 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const id = parseInt(req.params.id);
       const before = await storage.getServiceProvider(id);
+      if (!before) {
+        return res.status(404).json({ success: false, message: "Provider not found" });
+      }
+
+      // Activate restores; it does not verify. It used to set "verified" on
+      // anyone, so a pending or rejected expert whose documents nobody had
+      // looked at could be put on jobs with one click and no record. Now:
+      //   - pending / rejected: refused, use Verify after checking documents;
+      //   - suspended: only if a check of their documents is on record;
+      //   - verified (e.g. switched off in bulk): switched back on.
+      const status = before.documentVerificationStatus ?? 'pending';
+      if (status === 'pending' || status === 'rejected') {
+        return res.status(409).json({
+          success: false, code: 'NEEDS_VERIFY',
+          message: `${before.fullName ?? 'This expert'} is ${status}, not suspended. Check their documents and use Verify instead.`,
+        });
+      }
+      if (status === 'suspended') {
+        const { verificationOnRecord } = await import("./services/employee-profile.service");
+        if (!(await verificationOnRecord(before as any))) {
+          return res.status(409).json({
+            success: false, code: 'NEEDS_VERIFY',
+            message: `No record shows ${before.fullName ?? 'this expert'}'s documents were ever checked. Check them and use Verify, so it is recorded who verified them.`,
+          });
+        }
+      }
 
       const provider = await storage.updateServiceProvider(id, {
         documentVerificationStatus: 'verified', // Restore to verified
@@ -1249,8 +1286,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!provider) {
         return res.status(404).json({ success: false, message: "Provider not found" });
       }
-      // Recorded with the status it came from: "activate" also turns a
-      // pending or rejected expert into a verified one.
       await recordAudit({
         entityType: 'employee', entityId: id, action: 'employee_activated', changedBy: (req as any).admin?.userId ?? null,
         fromState: before?.documentVerificationStatus ?? null, toState: 'verified',
@@ -1259,7 +1294,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       await storage.updateUser(provider.userId, { isActive: true });
 
-      void BookingNotifications.verificationDecision(id, "verified");
+      if (status !== 'verified') void BookingNotifications.verificationDecision(id, "verified");
 
       res.json({ success: true, message: "Provider activated", data: redactEmployee(provider, capsOf(req)) });
     } catch (error) {

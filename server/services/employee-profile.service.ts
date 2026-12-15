@@ -37,6 +37,21 @@ export async function recordEmployeeCreated(employeeId: number, via: JoinedVia, 
     });
 }
 
+/**
+ * Is there a record that someone checked this expert's documents and verified
+ * them? Either the verified-by / verified-at columns (the verification page,
+ * Verify on the Employees page, Add expert with "documents checked"), or an
+ * 'employee_verified' audit row. Being created already verified, or being
+ * activated, is not a check of documents and does not count.
+ */
+export async function verificationOnRecord(emp: { id: number; documentVerifiedAt?: Date | null }): Promise<boolean> {
+    if (emp.documentVerifiedAt) return true;
+    const [row] = await db.select({ id: auditLogs.id }).from(auditLogs)
+        .where(and(eq(auditLogs.entityType, 'employee'), eq(auditLogs.entityId, emp.id), eq(auditLogs.action, 'employee_verified')))
+        .limit(1);
+    return !!row;
+}
+
 export interface ActivityItem {
     at: string;
     kind: 'account' | 'verification' | 'partner' | 'job' | 'payout' | 'rating' | 'sign_in' | 'payout_details' | 'admin';

@@ -97,6 +97,8 @@
     "smoke:security-fixes": "tsx scripts/smoke-security-fixes.ts",
     "smoke:wallet-recon": "tsx scripts/smoke-wallet-recon.ts",
     "smoke:employee-profile": "tsx scripts/smoke-employee-profile.ts",
+    "smoke:activate-rule": "tsx scripts/smoke-activate-rule.ts",
+    "ui:activate-rule": "tsx scripts/ui-check-activate-rule.ts",
     "ui:employee-profile": "tsx scripts/ui-check-employee-profile.ts",
     "smoke:provider-choice": "tsx scripts/smoke-provider-choice.ts",
     "smoke:partner-link": "tsx scripts/smoke-partner-link.ts",

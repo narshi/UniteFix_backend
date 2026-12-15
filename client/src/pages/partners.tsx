@@ -21,7 +21,7 @@ import {
 } from "@/components/admin/table";
 import { Download } from "lucide-react";
 import { format } from "date-fns";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
 import { TableEmptyState, TableErrorState } from "@/components/admin/table-states";
 
 /** Empty state for the Add/Edit employee form. */
@@ -34,6 +34,9 @@ const blankPartner = {
   location: '',   // pin code — the dashboard's historical name for it
   businessName: '',
   address: '',
+  // Ticked: created verified, recorded under the admin's name. Unticked:
+  // created pending, to be verified later with Verify.
+  documentsChecked: false,
 };
 
 export default function PartnersPage() {
@@ -121,13 +124,13 @@ export default function PartnersPage() {
       }
       return await apiRequest("POST", "/api/admin/servicemen/create", partnerData);
     },
-    onSuccess: () => {
+    onSuccess: (_r: unknown, variables: any) => {
       const wasEdit = !!selectedPartner;
       invalidateList();
       setIsAddModalOpen(false);
       setSelectedPartner(null);
       setNewPartner({ ...blankPartner });
-      toast({ title: wasEdit ? "Employee updated" : "Employee added successfully" });
+      toast({ title: wasEdit ? "Employee updated" : "Employee added", description: wasEdit ? undefined : (variables?.documentsChecked ? "Verified: they can take jobs." : "Pending: verify them once their documents are checked.") });
     },
     onError: (error: any) => {
       toast({
@@ -147,7 +150,7 @@ export default function PartnersPage() {
       toast({ title: `Employee ${variables.action} successful` });
     },
     onError: (error: any) => {
-      toast({ title: "Action failed", description: error.message, variant: "destructive" });
+      toast({ title: "Action failed", description: apiErrorMessage(error), variant: "destructive" });
     }
   });
 
@@ -360,6 +363,24 @@ export default function PartnersPage() {
                 </div>
               </div>
             </div>
+            {!selectedPartner && (
+              <label className="flex items-start gap-3 rounded-lg border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.03)] p-3 cursor-pointer" data-testid="add-expert-documents-checked">
+                <input
+                  type="checkbox"
+                  checked={newPartner.documentsChecked}
+                  onChange={(e) => setNewPartner({ ...newPartner, documentsChecked: e.target.checked })}
+                  className="mt-0.5 h-4 w-4 rounded border-[rgba(255,255,255,0.2)] bg-[rgba(255,255,255,0.05)]"
+                />
+                <span className="text-sm">
+                  <span className="text-white">I have checked this person's ID documents</span>
+                  <span className="block text-xs text-[hsl(215,20%,60%)] mt-0.5">
+                    {newPartner.documentsChecked
+                      ? "They start verified and can take jobs. Your name is recorded as the person who verified them."
+                      : "They start pending: they can sign in and upload documents, but get no jobs until someone uses Verify."}
+                  </span>
+                </span>
+              </label>
+            )}
             <DialogFooter className="border-t border-[rgba(255,255,255,0.08)] pt-4">
               <Button onClick={handleAddPartner} disabled={addPartnerMutation.isPending} className="bg-[hsl(217,91%,60%)] hover:bg-[hsl(217,91%,55%)] text-white shadow-[0_4px_14px_hsla(217,91%,60%,0.3)] transition-all active:scale-[0.97]">
                 {selectedPartner ? 'Save Changes' : 'Register Employee'}
@@ -547,7 +568,7 @@ export default function PartnersPage() {
                       </td>
                       <td className="p-4 text-right">
                         <div className="flex justify-end gap-1.5">
-                          {partner.verificationStatus === 'pending' && (
+                          {(partner.verificationStatus === 'pending' || partner.verificationStatus === 'suspended') && (
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
                                 <Button size="sm" variant="outline" className="h-8 text-[hsl(160,84%,60%)] border-[rgba(255,255,255,0.1)] hover:bg-[hsla(160,84%,39%,0.15)] gap-1.5 transition-all" title="Verify this employee">
@@ -560,6 +581,7 @@ export default function PartnersPage() {
                                   <AlertDialogTitle className="text-white">Verify Employee?</AlertDialogTitle>
                                   <AlertDialogDescription className="text-[hsl(215,20%,65%)]">
                                     This will approve <strong className="text-white">{partner.partnerName}</strong> ({partner.email || partner.phone}) as a verified employee. They will be able to receive job assignments.
+                                    <span className="block mt-2 text-[hsl(38,92%,65%)]">Only do this after checking their ID documents. Your name is recorded as the person who verified them.</span>
                                   </AlertDialogDescription>
                                 </AlertDialogHeader>
                                 <AlertDialogFooter className="border-t border-[rgba(255,255,255,0.08)] pt-4 mt-4">
@@ -628,7 +650,8 @@ export default function PartnersPage() {
                                     services: partner.services || [],
                                     location: partner.location || '',
                                     businessName: partner.businessName || '',
-                                    address: partner.address || ''
+                                    address: partner.address || '',
+                                    documentsChecked: false,
                                   });
                                   setIsAddModalOpen(true);
                                 }}
