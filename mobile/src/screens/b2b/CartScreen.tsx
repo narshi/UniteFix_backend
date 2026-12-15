@@ -17,7 +17,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Minus, Plus, Trash2, CreditCard, Wallet, AlertTriangle } from 'lucide-react-native';
 import { b2bApi, type PaymentMode } from '../../api/b2b.api';
 import { getApiErrorMessage } from '../../api/client';
-import { openRazorpayCheckout, handleRazorpayError } from '../../services/razorpay';
+import { payWithGateway, confirmPayment, handlePaymentError } from '../../services/payment';
 import { useB2bCartStore } from '../../stores/b2bCart.store';
 import { useAuthStore } from '../../stores/auth.store';
 import { colors } from '../../theme/colors';
@@ -70,36 +70,33 @@ export function CartScreen({ navigation }: Props) {
             qc.invalidateQueries({ queryKey: ['b2b-orders'] });
             qc.invalidateQueries({ queryKey: ['b2b-credit'] });
 
-            if (mode === 'credit' || !res.data.razorpay) {
+            if (mode === 'credit' || (!res.data.razorpay && !res.data.cashfree)) {
                 Alert.alert('Order placed', res.message ?? `Order ${placed.orderCode} placed.`);
                 navigation.replace('OrderDetail', { id: placed.id });
                 return;
             }
 
             try {
+                const cf = res.data.cashfree;
                 const rp = res.data.razorpay;
-                const result = await openRazorpayCheckout({
-                    razorpayOrderId: rp.orderId,
-                    razorpayKeyId: rp.keyId,
-                    amount: rp.amount,
+                const result = await payWithGateway(cf, {
+                    razorpayOrderId: rp?.orderId ?? cf!.orderId,
+                    razorpayKeyId: rp?.keyId,
+                    amount: rp?.amount ?? cf!.amount,
                     description: `UniteFix trade order ${placed.orderCode}`,
                     customerName: user?.username ?? undefined,
                     customerEmail: user?.email ?? undefined,
                     customerPhone: user?.phone ?? undefined,
                 });
                 try {
-                    await b2bApi.verifyPayment(placed.id, {
-                        razorpay_order_id: result.razorpay_order_id,
-                        razorpay_payment_id: result.razorpay_payment_id,
-                        razorpay_signature: result.razorpay_signature,
-                    });
+                    await confirmPayment(() => b2bApi.verifyPayment(placed.id, result));
                     Alert.alert('Payment received', `Order ${placed.orderCode} is paid. UniteFix will confirm and dispatch it.`);
                 } catch {
                     Alert.alert('Payment made', 'It can take a minute to show on the order.');
                 }
             } catch (err) {
                 // Order exists, unpaid. It shows as "awaiting payment" and can be paid from its page.
-                handleRazorpayError(err);
+                handlePaymentError(err);
             }
             qc.invalidateQueries({ queryKey: ['b2b-orders'] });
             navigation.replace('OrderDetail', { id: placed.id });

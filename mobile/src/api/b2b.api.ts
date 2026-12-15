@@ -11,6 +11,7 @@
  */
 
 import { apiClient } from './client';
+import type { VerifyBody, CashfreeCheckout } from '../services/payment';
 
 // ==================== TYPES ====================
 
@@ -126,6 +127,7 @@ export interface OrderDetail extends OrderSummary {
 export interface PlaceOrderResult {
     order: OrderDetail;
     razorpay: { orderId: string; keyId: string; amount: number } | null;
+    cashfree?: CashfreeCheckout & { amount: number };
 }
 
 export interface BusinessPartnerMe {
@@ -196,12 +198,12 @@ export const b2bApi = {
     placeOrder: (body: { items: CartLine[]; paymentMode: PaymentMode; notes?: string | null }) =>
         apiClient.post<ApiResponse<PlaceOrderResult>>('/api/b2b/orders', body),
 
-    verifyPayment: (orderId: number, body: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
+    verifyPayment: (orderId: number, body: VerifyBody) =>
         apiClient.post<ApiResponse<OrderDetail>>(`/api/b2b/orders/${orderId}/verify-payment`, body),
 
     /** Razorpay details to re-open checkout on an unpaid prepaid order. 409 when nothing is owed. */
     paymentInfo: (orderId: number) =>
-        apiClient.get<ApiResponse<{ orderId: string; keyId: string; amount: number }>>(`/api/b2b/orders/${orderId}/payment`),
+        apiClient.get<ApiResponse<{ orderId: string; keyId: string; amount: number; cashfree?: CashfreeCheckout }>>(`/api/b2b/orders/${orderId}/payment`),
 
     orders: (status?: string) => apiClient.get<ApiResponse<OrderSummary[]>>('/api/b2b/orders', { params: status ? { status } : {} }),
 

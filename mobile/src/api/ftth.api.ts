@@ -9,6 +9,7 @@
  */
 
 import { apiClient } from './client';
+import type { VerifyBody, CashfreeCheckout } from '../services/payment';
 
 export interface ApiResponse<T> {
     success: boolean;
@@ -120,6 +121,8 @@ export interface FtthRechargeOrder {
     rechargeId: number;
     razorpayOrderId: string;
     razorpayKeyId: string;
+    /** Set when the server chose Cashfree (services/payment.ts). */
+    cashfree?: CashfreeCheckout;
     amount: number;
     breakdown: {
         planPrice: number;
@@ -253,11 +256,7 @@ export const ftthApi = {
      * Razorpay webhook still applies the recharge server-side. So a failure here
      * is not a failed payment, and the UI must not say it is.
      */
-    async verifyRecharge(body: {
-        razorpay_order_id: string;
-        razorpay_payment_id: string;
-        razorpay_signature: string;
-    }) {
+    async verifyRecharge(body: VerifyBody) {
         const { data } = await apiClient.post<ApiResponse<{ rechargeId: number; validTill: string | null }>>(
             '/api/ftth/recharges/verify', body,
         );

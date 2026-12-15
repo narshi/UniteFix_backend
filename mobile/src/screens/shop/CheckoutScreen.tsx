@@ -33,7 +33,7 @@ import { Button, ScreenHeader, EmptyState } from '../../components/ui';
 import { useCheckoutPreview, useRefreshShop, useShopAddresses, shopKeys } from '../../hooks/useShopData';
 import { shopApi, STATES, type CheckoutSource, type PayResult, type ShipTo, type SavedShipTo } from '../../api/shop.api';
 import { getApiErrorMessage } from '../../api/client';
-import { openRazorpayCheckout } from '../../services/razorpay';
+import { payWithGateway, confirmPayment } from '../../services/payment';
 import { useAuthStore } from '../../stores/auth.store';
 import { ProductImage, rupees } from './parts';
 import { useKeyboardScroll } from '../../hooks/useKeyboardScroll';
@@ -180,8 +180,8 @@ export function CheckoutScreen({ navigation, route }: Props) {
             const pay = started.payment;
             let paid;
             try {
-                paid = await openRazorpayCheckout({
-                    razorpayOrderId: pay.orderId, razorpayKeyId: pay.keyId ?? undefined, amount: pay.amountPaise / 100,
+                paid = await payWithGateway(pay.provider === 'cashfree' ? pay : null, {
+                    razorpayOrderId: pay.orderId, razorpayKeyId: pay.provider === 'razorpay' ? pay.keyId ?? undefined : undefined, amount: pay.amountPaise / 100,
                     description: `UniteFix store order`, customerName: ship.name, customerPhone: ship.phone,
                 });
             } catch (err: any) {
@@ -193,7 +193,7 @@ export function CheckoutScreen({ navigation, route }: Props) {
                 return;
             }
             try {
-                return done(await shopApi.verify(started.checkoutId, paid), started.checkoutId);
+                return done(await confirmPayment(() => shopApi.verify(started.checkoutId, paid)), started.checkoutId);
             } catch (e) {
                 if (codeOf(e) === 'BAD_SIGNATURE') { Alert.alert('Payment not verified', 'We could not verify this payment. If money left your account, it will be refunded automatically.'); return; }
                 return confirmFromServer(started.checkoutId);

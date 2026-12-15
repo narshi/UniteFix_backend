@@ -56,7 +56,7 @@ import { useCancelServiceRequest, useRateService, usePublicConfig, useServiceReq
 import { useQueryClient } from '@tanstack/react-query';
 import { ServiceRequest, RefundStatus, customerApi } from '../../api/customer.api';
 import { getApiErrorMessage } from '../../api/client';
-import { openRazorpayCheckout, handleRazorpayError } from '../../services/razorpay';
+import { payWithGateway, confirmPayment, handlePaymentError } from '../../services/payment';
 import { colors } from '../../theme/colors';
 import { BackOnMount } from '../../components/ui/BackOnMount';
 import { typography } from '../../theme/typography';
@@ -378,7 +378,7 @@ export function RequestDetailScreen({ navigation, route }: Props) {
         try {
             const data = await customerApi.createBookingPayment(request.id);
             if (data?.razorpayOrder) {
-                const paymentResponse = await openRazorpayCheckout({
+                const paymentResponse = await payWithGateway(data.razorpayOrder.cashfree, {
                     razorpayOrderId: data.razorpayOrder.orderId,
                     razorpayKeyId: process.env.RAZORPAY_KEY_ID || data.razorpayOrder.razorpayKeyId,
                     amount: data.razorpayOrder.amount,
@@ -386,13 +386,13 @@ export function RequestDetailScreen({ navigation, route }: Props) {
                 });
                 
                 // Verify payment
-                await customerApi.verifyPayment(paymentResponse);
+                await confirmPayment(() => customerApi.verifyPayment(paymentResponse));
                 Alert.alert('Success', prepaid ? 'Paid in full. We will assign a service expert soon.' : 'Booking fee paid successfully. We will assign a service expert soon.', [
                     { text: 'OK', onPress: () => navigation.goBack() }
                 ]);
             }
         } catch (err: any) {
-            handleRazorpayError(err);
+            handlePaymentError(err);
         } finally {
             setIsPayingFee(false);
         }

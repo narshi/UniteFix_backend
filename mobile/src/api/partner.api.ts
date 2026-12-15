@@ -3,6 +3,7 @@
  */
 
 import { apiClient } from './client';
+import type { VerifyBody, CashfreeCheckout } from '../services/payment';
 
 // ==================== TYPES ====================
 
@@ -264,11 +265,11 @@ export const partnerApi = {
     /** Start paying the deposit or a top-up. Returns a Razorpay order for the sheet. */
     requestPartsAccess: () =>
         apiClient.post<{ success: boolean; message: string; data: {
-            depositId: number; razorpayOrderId: string; razorpayKeyId: string; amount: number; isTopUp: boolean;
+            depositId: number; razorpayOrderId: string; razorpayKeyId: string; amount: number; isTopUp: boolean; cashfree?: CashfreeCheckout;
             customer: { name: string | null; email: string | null; phone: string | null };
         } }>('/api/partner/parts-access/request'),
 
-    verifyPartsAccessPayment: (data: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
+    verifyPartsAccessPayment: (data: VerifyBody) =>
         apiClient.post<{ success: boolean; message: string; data: PartsAccessStatus }>('/api/partner/parts-access/verify-payment', data),
 
     requestPartsRefund: () =>

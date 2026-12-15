@@ -25,7 +25,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Wifi, Info, Zap, ArrowRight, ChevronUp } from 'lucide-react-native';
 import { ftthApi, FtthConnection, FtthPlan } from '../../api/ftth.api';
-import { openRazorpayCheckout, handleRazorpayError } from '../../services/razorpay';
+import { payWithGateway, confirmPayment, handlePaymentError } from '../../services/payment';
 import { colors } from '../../theme/colors';
 import { durationLabel } from '../../utils/ftthDuration';
 import { typography } from '../../theme/typography';
@@ -101,7 +101,7 @@ export function FTTHRechargeScreen({ navigation, route }: Props) {
                 planId: selected.id,
                 addonIds: pricing.selected,
             });
-            const result = await openRazorpayCheckout({
+            const result = await payWithGateway(order.cashfree, {
                 razorpayOrderId: order.razorpayOrderId,
                 razorpayKeyId: order.razorpayKeyId,
                 amount: order.amount,                 // the server's figure, not the preview
@@ -111,11 +111,7 @@ export function FTTHRechargeScreen({ navigation, route }: Props) {
                 customerPhone: order.customer?.phone ?? undefined,
             });
             try {
-                await ftthApi.verifyRecharge({
-                    razorpay_order_id: result.razorpay_order_id,
-                    razorpay_payment_id: result.razorpay_payment_id,
-                    razorpay_signature: result.razorpay_signature,
-                });
+                await confirmPayment(() => ftthApi.verifyRecharge(result));
             } catch {
                 // The webhook applies it either way; the tracking screen shows the truth.
             }
@@ -124,7 +120,7 @@ export function FTTHRechargeScreen({ navigation, route }: Props) {
         } catch (error: any) {
             const serverMessage = error?.response?.data?.message;
             if (serverMessage) Alert.alert('Cannot recharge', serverMessage);
-            else handleRazorpayError(error);
+            else handlePaymentError(error);
         } finally {
             setPaying(false);
         }

@@ -3,6 +3,7 @@
  */
 
 import { apiClient } from './client';
+import type { VerifyBody, CashfreeCheckout } from '../services/payment';
 
 // ==================== TYPES ====================
 
@@ -487,11 +488,7 @@ export const customerApi = {
         apiClient.post(`/api/otp/generate`, { serviceId }),
 
     // Razorpay Payment Verification
-    verifyPayment: (data: {
-        razorpay_payment_id: string;
-        razorpay_order_id: string;
-        razorpay_signature: string;
-    }) => apiClient.post('/api/payments/verify', data),
+    verifyPayment: (data: VerifyBody) => apiClient.post('/api/payments/verify', data),
 
     // Final payment order creation (after service completion)
     createFinalPaymentOrder: (serviceId: number) =>

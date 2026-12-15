@@ -17,7 +17,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Circle, Truck, XCircle } from 'lucide-react-native';
 import { b2bApi, type OrderDetail, type OrderEvent } from '../../api/b2b.api';
 import { getApiErrorMessage } from '../../api/client';
-import { openRazorpayCheckout, handleRazorpayError } from '../../services/razorpay';
+import { payWithGateway, confirmPayment, handlePaymentError } from '../../services/payment';
 import { useAuthStore } from '../../stores/auth.store';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
@@ -72,15 +72,13 @@ export function OrderDetailScreen({ navigation, route }: Props) {
         try {
             const { data: info } = await b2bApi.paymentInfo(o.id);
             const rp = info.data;
-            const result = await openRazorpayCheckout({
+            const result = await payWithGateway(rp.cashfree, {
                 razorpayOrderId: rp.orderId, razorpayKeyId: rp.keyId, amount: rp.amount,
                 description: `UniteFix trade order ${o.orderCode}`,
                 customerName: user?.username ?? undefined, customerEmail: user?.email ?? undefined, customerPhone: user?.phone ?? undefined,
             });
             try {
-                await b2bApi.verifyPayment(o.id, {
-                    razorpay_order_id: result.razorpay_order_id, razorpay_payment_id: result.razorpay_payment_id, razorpay_signature: result.razorpay_signature,
-                });
+                await confirmPayment(() => b2bApi.verifyPayment(o.id, result));
                 Alert.alert('Payment received', 'UniteFix will confirm and dispatch the order.');
             } catch {
                 Alert.alert('Payment made', 'It can take a minute to show here.');
@@ -88,7 +86,7 @@ export function OrderDetailScreen({ navigation, route }: Props) {
             done();
         } catch (err: any) {
             const msg = err?.response?.data?.message;
-            if (msg) Alert.alert('Cannot pay', msg); else handleRazorpayError(err);
+            if (msg) Alert.alert('Cannot pay', msg); else handlePaymentError(err);
         } finally {
             setBusy(false);
         }

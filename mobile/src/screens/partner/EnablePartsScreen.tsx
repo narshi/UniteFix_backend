@@ -14,7 +14,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ShieldCheck, ShieldAlert, Package, Clock, AlertTriangle, ArrowDownCircle, ArrowUpCircle } from 'lucide-react-native';
 import { partnerApi } from '../../api/partner.api';
 import { getApiErrorMessage } from '../../api/client';
-import { openRazorpayCheckout, handleRazorpayError } from '../../services/razorpay';
+import { payWithGateway, confirmPayment, handlePaymentError } from '../../services/payment';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing, radii } from '../../theme/spacing';
@@ -40,7 +40,7 @@ export function EnablePartsScreen({ navigation }: Props) {
         try {
             const { data: res } = await partnerApi.requestPartsAccess();
             const order = res.data;
-            const result = await openRazorpayCheckout({
+            const result = await payWithGateway(order.cashfree, {
                 razorpayOrderId: order.razorpayOrderId,
                 razorpayKeyId: order.razorpayKeyId,
                 amount: order.amount,
@@ -50,11 +50,7 @@ export function EnablePartsScreen({ navigation }: Props) {
                 customerPhone: order.customer?.phone ?? undefined,
             });
             try {
-                const v = await partnerApi.verifyPartsAccessPayment({
-                    razorpay_order_id: result.razorpay_order_id,
-                    razorpay_payment_id: result.razorpay_payment_id,
-                    razorpay_signature: result.razorpay_signature,
-                });
+                const v = await confirmPayment(() => partnerApi.verifyPartsAccessPayment(result));
                 Alert.alert('Received', v.data?.message ?? 'Deposit recorded.');
             } catch {
                 // The webhook applies it even if this call did not go through.
@@ -64,7 +60,7 @@ export function EnablePartsScreen({ navigation }: Props) {
             refetch();
         } catch (err: any) {
             const msg = err?.response?.data?.message;
-            if (msg) Alert.alert('Cannot proceed', msg); else handleRazorpayError(err);
+            if (msg) Alert.alert('Cannot proceed', msg); else handlePaymentError(err);
         } finally {
             setPaying(false);
         }

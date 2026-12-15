@@ -46,7 +46,7 @@ const CALL_SLOTS: Array<{ slot: string; startHour: number }> = [
     { slot: '12 – 1 PM', startHour: 12 }, { slot: '2 – 3 PM', startHour: 14 }, { slot: '3 – 4 PM', startHour: 15 },
     { slot: '4 – 5 PM', startHour: 16 }, { slot: '5 – 6 PM', startHour: 17 }, { slot: '6 – 7 PM', startHour: 18 },
 ];
-import { openRazorpayCheckout, handleRazorpayError } from '../../services/razorpay';
+import { payWithGateway, confirmPayment, handlePaymentError } from '../../services/payment';
 import { customerApi } from '../../api/customer.api';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
@@ -364,10 +364,10 @@ export function ServiceRequestScreen({ navigation, route }: Props) {
                                             : 'We will assign a service expert soon.';
                                         const paymentData = response?.data?.payment;
 
-                                        if (paymentData?.razorpayOrderId && paymentData?.razorpayKeyId) {
-                                            // Open Razorpay native checkout
+                                        if (paymentData?.cashfree || (paymentData?.razorpayOrderId && paymentData?.razorpayKeyId)) {
+                                            // Open the checkout the server chose (Cashfree or Razorpay)
                                             try {
-                                                const paymentResponse = await openRazorpayCheckout({
+                                                const paymentResponse = await payWithGateway(paymentData.cashfree, {
                                                     razorpayOrderId: paymentData.razorpayOrderId,
                                                     razorpayKeyId: paymentData.razorpayKeyId,
                                                     amount: paymentData.amount,
@@ -375,7 +375,7 @@ export function ServiceRequestScreen({ navigation, route }: Props) {
                                                 });
 
                                                 // Verify payment on backend
-                                                await customerApi.verifyPayment(paymentResponse);
+                                                await confirmPayment(() => customerApi.verifyPayment(paymentResponse));
 
                                                 Alert.alert(
                                                     'Booking Confirmed! ✅',
@@ -391,7 +391,7 @@ export function ServiceRequestScreen({ navigation, route }: Props) {
                                                     }) }]
                                                 );
                                             } catch (err: any) {
-                                                handleRazorpayError(err);
+                                                handlePaymentError(err);
                                                 
                                                 // User backed out of payment — silently delete the draft booking
                                                 try {

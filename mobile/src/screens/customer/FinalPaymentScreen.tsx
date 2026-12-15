@@ -22,7 +22,7 @@ import {
     BackHandler,
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { openRazorpayCheckout } from '../../services/razorpay';
+import { payWithGateway, confirmPayment } from '../../services/payment';
 import {
     ArrowLeft,
     CreditCard,
@@ -155,7 +155,7 @@ export function FinalPaymentScreen({ navigation, route }: Props) {
             );
 
             if (data?.razorpayOrder?.orderId) {
-                const paymentResponse = await openRazorpayCheckout({
+                const paymentResponse = await payWithGateway(data.razorpayOrder.cashfree, {
                     razorpayOrderId: data.razorpayOrder.orderId,
                     razorpayKeyId: data.razorpayOrder.razorpayKeyId,
                     amount: data.razorpayOrder.amount,
@@ -163,7 +163,7 @@ export function FinalPaymentScreen({ navigation, route }: Props) {
                 });
 
                 // Verify on backend
-                await apiClient.post('/api/payments/verify', paymentResponse);
+                await confirmPayment(() => apiClient.post('/api/payments/verify', paymentResponse));
                 setPaymentState('success');
             } else if (__DEV__) {
                 // Local development without Razorpay keys only.
@@ -173,6 +173,12 @@ export function FinalPaymentScreen({ navigation, route }: Props) {
                 throw new Error(data?.error || data?.message || 'Could not start the payment.');
             }
         } catch (err: any) {
+            // Paid, but the gateway has not finished confirming: do not unlock cash; it completes on its own.
+            if (err?.response?.status === 409 && err?.response?.data?.code === 'PENDING') {
+                setPayError('We are confirming your payment with the bank. This booking will show as paid within a few minutes — please do not pay again.');
+                setPaymentState('failed');
+                return;
+            }
             // Unlock cash payment on backend
             try {
                 await apiClient.post(`/api/customer/services/${request.id}/cancel-final-payment`);

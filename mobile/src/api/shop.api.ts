@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from './client';
+import type { VerifyBody, CashfreeCheckout } from '../services/payment';
 
 // ==================== TYPES ====================
 
@@ -50,7 +51,7 @@ export interface SavedShipTo extends ShipTo { id: number; label: string | null; 
 
 export interface StartedCheckout extends CheckoutSummary {
     checkoutId: number; status: string; replay: boolean; expiresAt: string | null;
-    payment: { provider: 'mock' } | { provider: 'razorpay'; orderId: string; keyId: string | null; amountPaise: number; currency: string; prefill: { name: string | null; contact: string | null } };
+    payment: { provider: 'mock' } | ({ provider: 'cashfree'; amountPaise: number; currency: string } & CashfreeCheckout) | { provider: 'razorpay'; orderId: string; keyId: string | null; amountPaise: number; currency: string; prefill: { name: string | null; contact: string | null } };
 }
 export interface PayResult { status: 'paid' | 'refund_due'; message: string; orders: Array<{ id: number; code: string }> }
 export interface CheckoutStatus { checkoutId: number; status: string; total: number; expiresAt: string | null; failureReason: string | null; orders: Array<{ id: number; code: string }> }
@@ -98,7 +99,7 @@ export const shopApi = {
     /** idempotencyKey: one per "Place order" attempt; the same on a retry of that attempt. */
     startCheckout: (src: CheckoutSource, shipTo: ShipTo, idempotencyKey: string) =>
         apiClient.post<Ok<StartedCheckout>>('/api/store/checkout', { ...src, shipTo }, { headers: { 'Idempotency-Key': idempotencyKey }, timeout: 30000 }).then(r => r.data.data),
-    verify: (checkoutId: number, p: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
+    verify: (checkoutId: number, p: VerifyBody) =>
         apiClient.post<Ok<PayResult>>(`/api/store/checkout/${checkoutId}/verify`, p, { timeout: 30000 }).then(r => r.data.data),
     mockPay: (checkoutId: number) => apiClient.post<Ok<PayResult>>(`/api/store/checkout/${checkoutId}/mock-pay`, {}).then(r => r.data.data),
     abandon: (checkoutId: number) => apiClient.post(`/api/store/checkout/${checkoutId}/abandon`, {}),

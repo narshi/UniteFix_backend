@@ -15,6 +15,7 @@ import { useAuthStore } from '../stores/auth.store';
 import { useUpdateStore } from '../stores/update.store';
 
 import Constants from 'expo-constants';
+import { cashfreeAvailable } from '../services/payment';
 
 /** This build's version code (Android versionCode / iOS build number); 0 when unknown. */
 export const APP_VERSION_CODE = Number(Application.nativeBuildVersion) || 0;
@@ -66,6 +67,8 @@ apiClient.interceptors.request.use(
         // Lets the server refuse builds below the minimum (forced update).
         if (APP_VERSION_CODE) config.headers.set('X-App-Version-Code', String(APP_VERSION_CODE));
         config.headers.set('X-App-Platform', Platform.OS);
+        // This build can pay through Cashfree: the server may then choose it (services/payment.ts).
+        if (cashfreeAvailable()) config.headers.set('X-Pay-Providers', 'cashfree,razorpay');
         return config;
     },
     (error) => Promise.reject(error)
