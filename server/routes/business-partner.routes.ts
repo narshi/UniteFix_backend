@@ -204,7 +204,7 @@ export function registerBusinessPartnerRoutes(app: Express) {
                    AND (a.id = ${bp.adminUserId ?? 0} OR (pu.business_partner_id = ${bp.id} AND pu.status = 'active'))
                  ORDER BY (a.id = ${bp.adminUserId ?? 0}) DESC, a.id`) as any).rows ?? [];
             const { partnerRequiredFrom, requiredGroups } = await import('../services/mfa.service');
-            const hasPayouts = !!(bp.bankAccountNumber || bp.upiId);
+            const hasPayouts = !!(piiOf(bp, 'bankAccountNumber') || bp.upiId);
             const req_ = requiredGroups();
             const from = partnerRequiredFrom();
             res.json({
