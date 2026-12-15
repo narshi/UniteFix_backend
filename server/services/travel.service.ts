@@ -23,6 +23,7 @@ import { SYSTEM_ROLES } from '@shared/capabilities';
 import { NotificationService } from './notification.service';
 import { recordAudit } from '../lib/audit';
 import logger from '../lib/logger';
+import { CashfreePg, CF_LINK_PREFIX } from './cashfree-pg.service';
 
 export class TravelError extends Error {
     constructor(message: string, public status = 400) { super(message); }
@@ -677,7 +678,16 @@ export class TravelService {
         const expiresAt = new Date(Date.now() + left);
         let link: { id: string; url: string };
         if (mockLinks()) link = { id: `plink_test_trip_${t.id}_${Date.now().toString(36)}`, url: `https://rzp.io/i/test-${t.code}` };
-        else {
+        else if (CashfreePg.on('travel_links')) {
+            const l = await CashfreePg.createLink({
+                linkId: CashfreePg.safeId(`${CF_LINK_PREFIX}${t.code}_${Date.now().toString(36)}`), amountPaise: Math.round(amount * 100),
+                purpose: `UniteFix trip ${t.code}: ${t.advancePercent ?? DEFAULT_TRAVEL_SETTINGS.advancePercent}% advance (not refundable)`,
+                customer: { name: t.contactName || 'Customer', phone: t.contactPhone }, expiresAt,
+                notify: { sms: false, email: false }, reminders: false,
+                notes: { travel_trip_id: String(t.id), payment_type: 'travel_advance', trip_code: t.code },
+            });
+            link = { id: l.link_id, url: l.link_url };
+        } else {
             const { PaymentService } = await import('./payment.service');
             const rp: any = await PaymentService.client();
             const l = await rp.paymentLink.create({
@@ -730,12 +740,18 @@ export class TravelService {
         return this.advancePaid(tripId, { paymentId: pay.id, amountPaise: pay.amount, linkId: link?.id });
     }
     static async linkEnded(payload: any, status: 'expired' | 'cancelled') {
-        const id = payload?.payment_link?.entity?.id;
+        return this.linkEndedById(payload?.payment_link?.entity?.id, status);
+    }
+    static async linkEndedById(id: string | null | undefined, status: 'expired' | 'cancelled') {
         if (!id) return;
         await db.update(travelTrips).set({ paymentLinkStatus: status }).where(and(eq(travelTrips.paymentLinkId, id), eq(travelTrips.paymentLinkStatus, 'created')));
     }
     private static async cancelLink(id: string) {
         if (mockLinks() || id.startsWith('plink_test_')) return;
+        if (CashfreePg.isCfLink(id)) {
+            try { await CashfreePg.cancelLink(id); } catch (e: any) { logger.warn(`[TRAVEL] Could not cancel Cashfree payment link ${id}: ${e?.message}`); }
+            return;
+        }
         try { const { PaymentService } = await import('./payment.service'); const rp: any = await PaymentService.client(); await rp.paymentLink.cancel(id); }
         catch (e: any) { logger.warn(`[TRAVEL] Could not cancel payment link ${id}: ${e?.message}`); }
     }

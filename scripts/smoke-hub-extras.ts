@@ -32,6 +32,7 @@ export const ctx: Record<string, any> = {};
 
 async function main() {
     delete process.env.RAZORPAY_KEY_ID; delete process.env.RAZORPAY_KEY_SECRET;
+    process.env.CASHFREE_PG_FLOWS = '';   // pay links start on Razorpay; the Cashfree section turns it on for itself
     const { base, close } = await bootServer();
     const api = client(base);
     const SECRET = process.env.JWT_SECRET as string;

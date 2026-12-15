@@ -548,6 +548,38 @@ export function registerPaymentRoutes(app: Express) {
     });
 
     /**
+     * POST /api/webhooks/cashfree-pg
+     * Cashfree payment-gateway events (cashfree-pg-webhook.service.ts). Signed
+     * Base64(HMAC-SHA256(x-webhook-timestamp + raw body, CASHFREE_PG_SECRET_KEY)).
+     * Each link/order sets this as its notify URL; it can also be added in the
+     * Cashfree dashboard (Payment Gateway → Developers → Webhooks).
+     * A failure answers 500 so Cashfree retries; every step is idempotent.
+     */
+    app.post("/api/webhooks/cashfree-pg", async (req: Request, res: Response) => {
+        const { CashfreePg } = await import('../services/cashfree-pg.service');
+        if (!CashfreePg.configured()) return res.status(503).json({ error: "Webhook not configured" });
+        if (!req.rawBody) {
+            logger.error('[CASHFREE_PG] rawBody missing — cannot verify signature');
+            return res.status(500).json({ error: "Webhook body capture unavailable" });
+        }
+        const ok = CashfreePg.verifyWebhook(req.rawBody.toString('utf8'),
+            req.headers['x-webhook-timestamp'] as string | undefined, req.headers['x-webhook-signature'] as string | undefined);
+        if (!ok) {
+            logger.warn('[CASHFREE_PG] webhook signature verification failed', { type: req.body?.type, bytes: req.rawBody.length });
+            return res.status(401).json({ error: "Invalid signature" });
+        }
+        try {
+            const { CashfreePgWebhook } = await import('../services/cashfree-pg-webhook.service');
+            const message = await CashfreePgWebhook.handle(req.body);
+            logger.info(`[CASHFREE_PG] ${req.body?.type}: ${message}`);
+            res.json({ success: true, message });
+        } catch (error: any) {
+            logger.error(`[CASHFREE_PG] ${req.body?.type} failed: ${error?.message}`);
+            res.status(500).json({ error: 'Not processed; please retry' });
+        }
+    });
+
+    /**
      * POST /api/webhooks/razorpay
      * Razorpay webhook handler
      * Verifies signature and updates payment status

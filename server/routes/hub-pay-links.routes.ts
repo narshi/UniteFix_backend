@@ -6,7 +6,8 @@
  *           POST /api/hub/pay-links/:id/cancel
  *   Public  GET  /api/public/pay/:token              what is being paid, to whom
  *           POST /api/public/pay/:token/order        start a payment (Razorpay order)
- *           POST /api/public/pay/:token/confirm      the signed result from the checkout
+ *           POST /api/public/pay/:token/confirm      the result from the checkout: Razorpay's signed ids,
+ *                                                    or { cf_order_id } (Cashfree; the order is fetched back)
  */
 
 import type { Express } from 'express';
@@ -50,8 +51,12 @@ export function registerHubPayLinkRoutes(app: Express) {
     app.post('/api/public/pay/:token/order', publicLimiter, async (req, res, next) => {
         try { res.json({ success: true, data: await PartnerPayLinkService.startPayment(req.params.token) }); } catch (e) { hubError(e, res, next); }
     });
-    app.post('/api/public/pay/:token/confirm', async (req, res, next) => {
+    app.post('/api/public/pay/:token/confirm', publicLimiter, async (req, res, next) => {
         try {
+            if (typeof req.body?.cf_order_id === 'string') {
+                const { cf_order_id } = parse(z.object({ cf_order_id: z.string().regex(/^pl_\d+_[a-z0-9]+$/) }), req.body);
+                return res.json({ success: true, message: 'Payment received. Thank you.', data: await PartnerPayLinkService.confirmCashfree(req.params.token, cf_order_id) });
+            }
             const b = parse(z.object({ razorpay_order_id: z.string().min(1), razorpay_payment_id: z.string().min(1), razorpay_signature: z.string().min(1) }), req.body ?? {});
             res.json({ success: true, message: 'Payment received. Thank you.', data: await PartnerPayLinkService.confirm(req.params.token, b) });
         } catch (e) { hubError(e, res, next); }

@@ -747,6 +747,9 @@ async function expireAbandonedFtthRecharges(): Promise<void> {
 export function startBackgroundJobs(): void {
     logger.info('[CRON] Starting background job scheduler');
 
+    // Cashfree payments whose webhook never arrived (open links and pay-link orders, every 10 minutes).
+    intervals.push(setInterval(() => { import('./cashfree-pg-webhook.service').then(m => m.CashfreePgWebhook.sweep()).catch(e => logger.error('[JOBS] Cashfree sweep failed', { error: e?.message })); }, 10 * 60_000));
+
     // Safety: a critical case nobody picked up in 2 minutes goes to the safety lead (every minute).
     intervals.push(setInterval(() => { import('./safety.service').then(m => m.SafetyService.escalate()).catch(e => logger.error('[JOBS] safety escalation failed', { error: e?.message })); }, 60_000));
     // Trips: the evening-before reminder and the late-driver alert (every 15 minutes).

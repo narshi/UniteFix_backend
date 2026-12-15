@@ -99,6 +99,8 @@
     "smoke:employee-profile": "tsx scripts/smoke-employee-profile.ts",
     "smoke:activate-rule": "tsx scripts/smoke-activate-rule.ts",
     "smoke:partner-two-step": "tsx scripts/smoke-partner-two-step.ts",
+    "smoke:cashfree-pg": "tsx scripts/smoke-cashfree-pg.ts",
+    "ui:cashfree-paylink": "tsx scripts/ui-check-cashfree-paylink.ts",
     "ui:partner-two-step": "tsx scripts/ui-check-partner-two-step.ts",
     "ui:activate-rule": "tsx scripts/ui-check-activate-rule.ts",
     "ui:employee-profile": "tsx scripts/ui-check-employee-profile.ts",

@@ -33,6 +33,14 @@ import { BusinessPartnerService } from './business-partner.service';
 import { withTransaction } from '../lib/transaction';
 import { configService } from './config.service';
 import logger from '../lib/logger';
+import { CashfreePg } from './cashfree-pg.service';
+import { publicAppUrl } from '../lib/public-url';
+
+/** Our Cashfree order ids for pay links: pl_<link id>_<time>, so a paid order finds its link. */
+export const payLinkOfCfOrder = (orderId: string): number | null => {
+    const m = /^pl_(\d+)_[a-z0-9]+$/.exec(orderId);
+    return m ? Number(m[1]) : null;
+};
 
 const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 const rs = (p: number) => `₹${(p / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -48,7 +56,7 @@ export class PartnerPayLinkService {
         return this.razorpay;
     }
 
-    static gatewayReady() { return !!this.rzp(); }
+    static gatewayReady() { return CashfreePg.on('pay_links') || !!this.rzp(); }
 
     /** UniteFix's collection fee: a percentage of what was paid, GST on top. */
     static async fee(amountPaise: number) {
@@ -186,6 +194,24 @@ export class PartnerPayLinkService {
                 }
             }
         }
+        if (CashfreePg.on('pay_links')) {
+            // Cashfree: the browser gets only a short-lived session; paid is decided by fetching the order back.
+            const orderId = `pl_${l.id}_${Date.now().toString(36)}`;
+            const page = `${(publicAppUrl() || 'https://app.unitefix.com').replace(/\/+$/, '')}${this.url(l.token)}`;
+            const o = await CashfreePg.createOrder({
+                orderId, amountPaise: l.amountPaise,
+                customer: { id: `plc_${l.id}`, name: r.customer?.name ?? null, phone: r.customer?.phone ?? null, email: r.customer?.email ?? null },
+                returnUrl: `${page}?cf_order={order_id}`, note: `${r.partner} — ${l.description}`,
+                tags: { payment_type: 'partner_collection', pay_link_id: String(l.id), business_partner_id: String(l.businessPartnerId) },
+                expiresAt: new Date(Date.now() + 30 * 60_000),
+            });
+            if (!o.payment_session_id) throw new HubError('Online payment is not available right now. Please pay the business directly.', 'NO_GATEWAY', 503);
+            await db.update(partnerPayLinks).set({ razorpayOrderId: orderId }).where(eq(partnerPayLinks.id, l.id));
+            return {
+                provider: 'cashfree' as const, orderId, paymentSessionId: o.payment_session_id, mode: CashfreePg.mode(),
+                amount: l.amountPaise / 100, description: `${r.partner} — ${l.description}`,
+            };
+        }
         const rzp = this.rzp();
         if (!rzp) throw new HubError('Online payment is not available right now. Please pay the business directly.', 'NO_GATEWAY', 503);
         const ro = await rzp.orders.create({
@@ -194,7 +220,7 @@ export class PartnerPayLinkService {
         });
         await db.update(partnerPayLinks).set({ razorpayOrderId: ro.id }).where(eq(partnerPayLinks.id, l.id));
         return {
-            orderId: ro.id, keyId: process.env.RAZORPAY_KEY_ID!, amount: l.amountPaise / 100, description: `${r.partner} — ${l.description}`,
+            provider: 'razorpay' as const, orderId: ro.id, keyId: process.env.RAZORPAY_KEY_ID!, amount: l.amountPaise / 100, description: `${r.partner} — ${l.description}`,
             prefill: { name: r.customer?.name ?? '', email: r.customer?.email ?? '', phone: r.customer?.phone ?? '' },
         };
     }
@@ -213,6 +239,31 @@ export class PartnerPayLinkService {
         if (r.l.razorpayOrderId !== b.razorpay_order_id) throw new HubError('Payment does not match this link.', 'MISMATCH', 400);
         await this.applyCapture({ linkId: r.l.id, razorpayOrderId: b.razorpay_order_id, razorpayPaymentId: b.razorpay_payment_id });
         return this.publicView(token);
+    }
+
+    /**
+     * The pay page is back from Cashfree's checkout (or its return URL). The
+     * browser's word is not taken: the order is fetched from Cashfree, and only
+     * a PAID order for this link, for the full amount, is applied.
+     */
+    static async confirmCashfree(token: string, cfOrderId: string) {
+        const r = await this.byToken(token);
+        if (payLinkOfCfOrder(cfOrderId) !== r.l.id) throw new HubError('Payment does not match this link.', 'MISMATCH', 400);
+        if (r.l.status === 'paid') return this.publicView(token);
+        await this.applyCashfreeOrder(cfOrderId);
+        const view = await this.publicView(token);
+        if (view.status !== 'paid') throw new HubError('We have not received this payment yet. If money left your account, it will show here within a few minutes.', 'PENDING', 409);
+        return view;
+    }
+
+    /** A Cashfree order for a pay link, applied if Cashfree says it is paid. Idempotent. From the page, the webhook or the sweep. */
+    static async applyCashfreeOrder(cfOrderId: string) {
+        const linkId = payLinkOfCfOrder(cfOrderId);
+        if (!linkId) return { handled: false as const };
+        const paid = await CashfreePg.paidOrder(cfOrderId);
+        if (!paid) return { handled: true as const, paid: false };
+        await this.applyCapture({ linkId, razorpayOrderId: cfOrderId, razorpayPaymentId: paid.paymentRef, amountPaise: paid.amountPaise, method: paid.method });
+        return { handled: true as const, paid: true };
     }
 
     // ══════════════════════════════════════════════════════════════════════

@@ -41,13 +41,14 @@ app.use(helmet({
         // script, its payment frame, and the calls the frame makes back.
         // Readers without the app (iPhone, computer) sign in on the news pages
         // with Firebase phone sign-in: its modules, reCAPTCHA and their calls.
-        'script-src': ["'self'", 'https://checkout.razorpay.com', 'https://www.gstatic.com', 'https://www.google.com', 'https://apis.google.com'],
+        // Cashfree web checkout (partner pay links): sdk.cashfree.com, and its payment frames and calls.
+        'script-src': ["'self'", 'https://checkout.razorpay.com', 'https://sdk.cashfree.com', 'https://www.gstatic.com', 'https://www.google.com', 'https://apis.google.com'],
         // Events partners show Instagram posts of their work on their public page.
         // Halls and photographers show video tours and films from YouTube and Vimeo.
-        'frame-src': ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://www.instagram.com', 'https://www.youtube-nocookie.com', 'https://www.youtube.com', 'https://player.vimeo.com', 'https://www.google.com', 'https://recaptcha.google.com', 'https://*.firebaseapp.com'],
+        'frame-src': ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://*.cashfree.com', 'https://www.instagram.com', 'https://www.youtube-nocookie.com', 'https://www.youtube.com', 'https://player.vimeo.com', 'https://www.google.com', 'https://recaptcha.google.com', 'https://*.firebaseapp.com'],
         // Short clips photographers upload play from Cloudinary.
         'media-src': ["'self'", 'https://res.cloudinary.com', 'data:', 'blob:'],
-        'connect-src': ["'self'", 'https://api.razorpay.com', 'https://lumberjack.razorpay.com', 'https://identitytoolkit.googleapis.com', 'https://securetoken.googleapis.com', 'https://www.googleapis.com', 'https://www.google.com'],
+        'connect-src': ["'self'", 'https://api.razorpay.com', 'https://lumberjack.razorpay.com', 'https://*.cashfree.com', 'https://identitytoolkit.googleapis.com', 'https://securetoken.googleapis.com', 'https://www.googleapis.com', 'https://www.google.com'],
       },
     }
     : false,

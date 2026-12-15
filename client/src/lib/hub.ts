@@ -93,6 +93,38 @@ export function razorpayCheckout(opts: { key: string; orderId: string; amountRup
   });
 }
 
+/**
+ * Cashfree web checkout (cashfree.js v3). The whole tab goes to Cashfree's
+ * page and comes back to the order's return URL (the pay page with
+ * ?cf_order=…), which asks the server — which asks Cashfree — whether it was
+ * paid. (The pop-up variant left Cashfree's window open over the page when
+ * the bank step finished in another window.) Resolves only if Cashfree
+ * returns without leaving the page.
+ */
+export function cashfreeCheckout(opts: { paymentSessionId: string; mode: "sandbox" | "production" }) {
+  return new Promise<void>((resolve, reject) => {
+    const open = () => {
+      const Cf = (window as any).Cashfree;
+      if (!Cf) return reject(new Error("Payment window could not load. Check your connection."));
+      Cf({ mode: opts.mode }).checkout({ paymentSessionId: opts.paymentSessionId, redirectTarget: "_self" })
+        .then((result: any) => {
+          if (result?.error) {
+            // Closing the window before paying comes back as an error too.
+            const msg = String(result.error.message ?? "");
+            return reject(new Error(/closed|cancel|dropped/i.test(msg) || !msg ? "Payment cancelled." : msg));
+          }
+          resolve();
+        }, (e: any) => reject(new Error(e?.message ?? "Payment could not be completed.")));
+    };
+    if ((window as any).Cashfree) return open();
+    const s = document.createElement("script");
+    s.src = "https://sdk.cashfree.com/js/v3/cashfree.js";
+    s.onload = open;
+    s.onerror = () => reject(new Error("Payment window could not load. Check your connection."));
+    document.body.appendChild(s);
+  });
+}
+
 /** Download a file that needs the sign-in token (CSV registers, GSTR-1 JSON). */
 export async function downloadAuthed(url: string, filename: string) {
   const res = await fetch(url, { headers: { Authorization: `Bearer ${localStorage.getItem("adminToken") ?? ""}` } });

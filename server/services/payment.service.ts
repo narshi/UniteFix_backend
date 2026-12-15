@@ -884,13 +884,29 @@ export class PaymentService {
      * @param amountRupees Optional partial amount. Omit for a full refund of
      *   everything the customer has paid on this booking.
      */
+    /**
+     * Refund part or all of one payment at the gateway that took it. A Cashfree
+     * payment (stored as cfpay_...) is refunded by its order at Cashfree, with a
+     * refund id we make; anything else is a Razorpay payment.
+     */
+    private static async gatewayRefund(serviceRequestId: number, paymentId: string, orderId: string | null, amountPaise: number, reason: string): Promise<{ id: string }> {
+        const { CashfreePg } = await import('./cashfree-pg.service');
+        if (CashfreePg.isCfPayment(paymentId)) {
+            if (!orderId) throw new Error(`Cashfree payment ${paymentId} has no order on record; refund it from the Cashfree dashboard.`);
+            const refundId = CashfreePg.newRefundId(`sr${serviceRequestId}`);
+            await CashfreePg.refund(orderId, refundId, amountPaise, reason);
+            return { id: refundId };
+        }
+        const razorpay = await this.getRazorpayInstance();
+        const r: any = await razorpay.payments.refund(paymentId, { amount: amountPaise, notes: { service_request_id: serviceRequestId.toString(), reason } });
+        return { id: r.id };
+    }
+
     static async refundBookingPayments(
         serviceRequestId: number,
         amountRupees?: number,
         reason = 'Dispute resolved in customer favour',
     ): Promise<{ refunds: Array<{ refundId: string; amountRupees: number }>; totalRefunded: number }> {
-        const razorpay = await this.getRazorpayInstance();
-
         // Every captured payment on this booking, newest first. The final service
         // payment is refunded before the booking fee so a partial refund comes out
         // of the larger amount first.
@@ -947,10 +963,7 @@ export class PaymentService {
             // Split across payments when a partial refund spans more than one.
             const slicePaise = Math.min(remainingPaise, payment.amount);
 
-            const refund = await razorpay.payments.refund(payment.razorpayPaymentId!, {
-                amount: slicePaise,
-                notes: { service_request_id: serviceRequestId.toString(), reason },
-            });
+            const refund = await this.gatewayRefund(serviceRequestId, payment.razorpayPaymentId!, payment.razorpayOrderId, slicePaise, reason);
 
             await PaymentTrackingService.recordPaymentEvent({
                 serviceRequestId,
@@ -1002,8 +1015,6 @@ export class PaymentService {
         /** Part of the captured amount (staff keeping a visit charge); the whole of it when omitted. */
         opts: { amountPaise?: number; reason?: string } = {},
     ): Promise<{ refundId: string; amountRupees: number; alreadyRefunded?: boolean }> {
-        const razorpay = await this.getRazorpayInstance();
-
         // The captured row and the booking-charge tag live on DIFFERENT rows:
         //   order_created    -> has serviceRequestId + metadata.paymentType, status 'pending'
         //   payment_captured -> has razorpayPaymentId + status 'captured', but historically
@@ -1080,13 +1091,8 @@ export class PaymentService {
         }
 
         try {
-            const refund = await razorpay.payments.refund(captured.razorpayPaymentId, {
-                amount: amountPaise,
-                notes: {
-                    service_request_id: serviceRequestId.toString(),
-                    reason: opts.reason ?? 'Customer cancelled from CREATED state',
-                },
-            });
+            const refund = await this.gatewayRefund(serviceRequestId, captured.razorpayPaymentId, order.razorpayOrderId, amountPaise,
+                opts.reason ?? 'Customer cancelled from CREATED state');
 
             await db.update(paymentTransactions)
                 .set({ status: 'refunded', updatedAt: new Date() })

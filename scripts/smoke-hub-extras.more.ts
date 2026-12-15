@@ -23,6 +23,54 @@ export async function runExtras(ctx: Record<string, any>, track: Track) {
     await consignment(ctx, track);
     await goLive(ctx);
     await eventsShowcase(ctx);
+    await payLinksCashfree(ctx, ctx.payLinkCustomerId);
+}
+
+/**
+ * The pay page through Cashfree (CASHFREE_PG_FLOWS=pay_links). The order is
+ * made at the Cashfree sandbox for real; "Cashfree says it is paid" is stood
+ * in for. Skipped without sandbox keys.
+ */
+async function payLinksCashfree(ctx: Record<string, any>, customerId: number) {
+    const { api, t } = ctx;
+    const { CashfreePg } = await import('../server/services/cashfree-pg.service');
+    const { CashfreePgWebhook } = await import('../server/services/cashfree-pg-webhook.service');
+    process.env.CASHFREE_PG_FLOWS = 'pay_links';
+    if (!CashfreePg.configured() || CashfreePg.production()) { console.log('  (Cashfree pay-link checks skipped: no sandbox keys)'); process.env.CASHFREE_PG_FLOWS = ''; return; }
+    const realPaid = CashfreePg.paidOrder.bind(CashfreePg);
+    const paidIds = new Set<string>();
+    CashfreePg.paidOrder = async (id: string) => paidIds.has(id)
+        ? { order: await CashfreePg.fetchOrder(id), paymentRef: CashfreePg.paymentRef(`qa${id}`), amountPaise: 118000, method: 'upi' } : realPaid(id);
+    try {
+        const inv = await api.post('/api/hub/invoices', { customerId, lines: [{ description: 'Router install', hsnSac: '998713', quantity: 1, rateRupees: 1000, gstRate: 18 }] }, t);
+        const l = await api.post('/api/hub/pay-links', { kind: 'invoice', refId: inv.body.data.id }, t);
+        const tk = tokenOf(l.body.data.url);
+        check('Cashfree pay page: online payment is offered', (await api.get(`/api/public/pay/${tk}`)).body.data.gateway === true);
+        const o = await api.post(`/api/public/pay/${tk}/order`, {});
+        const oid = o.body?.data?.orderId;
+        check('Cashfree pay page: a Cashfree order, only a session id for the browser (no keys)', o.status === 200 && o.body.data.provider === 'cashfree' && typeof o.body.data.paymentSessionId === 'string' && o.body.data.mode === 'sandbox' && new RegExp(`^pl_${l.body.data.id}_`).test(oid) && !JSON.stringify(o.body).includes(process.env.CASHFREE_PG_SECRET_KEY!), JSON.stringify(o.body).slice(0, 200));
+        const at = await CashfreePg.fetchOrder(oid);
+        check('…at Cashfree: ACTIVE, ₹1,180', at.order_status === 'ACTIVE' && Number(at.order_amount) === 1180);
+        const [row] = await db.select().from(partnerPayLinks).where(eq(partnerPayLinks.id, l.body.data.id));
+        check('…the order is kept on the link', row.razorpayOrderId === oid);
+        check('Cashfree confirm: another link\'s order is refused', (await api.post(`/api/public/pay/${tk}/confirm`, { cf_order_id: `pl_${l.body.data.id + 1}_abc` })).status === 400);
+        check('Cashfree confirm: a malformed order id is refused', (await api.post(`/api/public/pay/${tk}/confirm`, { cf_order_id: 'CFPay_x' })).status === 400);
+        const early = await api.post(`/api/public/pay/${tk}/confirm`, { cf_order_id: oid });
+        check('Cashfree confirm: not paid at Cashfree yet → "not received yet", nothing recorded', early.status === 409 && /not received this payment yet/.test(early.body?.message ?? '') && (await api.get(`/api/public/pay/${tk}`)).body.data.status === 'open', JSON.stringify(early.body));
+        await CashfreePgWebhook.handle({ type: 'PAYMENT_SUCCESS_WEBHOOK', data: { order: { order_id: oid }, payment: { cf_payment_id: 'forged', payment_status: 'SUCCESS' } } });
+        check('Cashfree webhook: a success event for an order Cashfree has unpaid changes nothing', (await api.get(`/api/public/pay/${tk}`)).body.data.status === 'open');
+        paidIds.add(oid);
+        const ok = await api.post(`/api/public/pay/${tk}/confirm`, { cf_order_id: oid });
+        check('Cashfree confirm: paid at Cashfree → paid, with the Cashfree payment reference', ok.status === 200 && ok.body.data.status === 'paid' && ok.body.data.paymentId === `cfpay_qa${oid}`, JSON.stringify(ok.body).slice(0, 200));
+        await CashfreePgWebhook.handle({ type: 'PAYMENT_SUCCESS_WEBHOOK', data: { order: { order_id: oid } } });
+        await api.post(`/api/public/pay/${tk}/confirm`, { cf_order_id: oid });
+        const pays = await db.select().from(partnerInvoicePayments).where(eq(partnerInvoicePayments.documentId, inv.body.data.id));
+        check('…recorded once on the invoice (confirm twice + webhook)', pays.length === 1 && pays[0].amountPaise === 118000 && pays[0].reference === `cfpay_qa${oid}` && pays[0].method === 'online', JSON.stringify(pays));
+        check('…the invoice is paid in full', (await api.get(`/api/hub/invoices/${inv.body.data.id}`, t)).body?.data?.outstanding === 0);
+    } finally {
+        CashfreePg.paidOrder = realPaid;
+        process.env.CASHFREE_PG_FLOWS = '';
+    }
 }
 
 async function payLinks(ctx: Record<string, any>, track: Track) {
@@ -79,6 +127,8 @@ async function payLinks(ctx: Record<string, any>, track: Track) {
     check('a fresh link is for the balance', l2b.status === 201 && l2b.body.data.amount === 680 && l2b.body.data.id !== l2.body.data.id);
     const cx = await api.post(`/api/hub/pay-links/${l2b.body.data.id}/cancel`, {}, t);
     check('the business can cancel an open link', cx.status === 200 && (await api.post(`/api/public/pay/${tokenOf(l2b.body.data.url)}/order`, {})).status === 410);
+
+    ctx.payLinkCustomerId = cust.body.data.id;   // the Cashfree pay-link checks run last (they add a payment the fee invoice would count)
 
     // Event milestone: an advance, paid online → receipt voucher
     const bk = await api.post('/api/hub/events/bookings', { quotationId: ctx.quotationId, eventDate: inDays(20), milestones: [{ label: 'Advance', percent: 30, dueDate: inDays(1) }, { label: 'Balance', percent: 70 }] }, t);

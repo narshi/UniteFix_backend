@@ -37,6 +37,7 @@ import { NotificationService } from './notification.service';
 import { WhatsAppService } from './whatsapp.service';
 import { recordAudit } from '../lib/audit';
 import logger from '../lib/logger';
+import { CashfreePg, CF_LINK_PREFIX } from './cashfree-pg.service';
 
 export class CallBookingError extends Error {
     constructor(message: string, public status = 400, public code = 'BAD_INPUT') { super(message); }
@@ -129,9 +130,9 @@ export class CallBookingService {
         };
     }
 
-    /** Whether payment links can be made here (Razorpay set up, or faked in a test). */
+    /** Whether payment links can be made here (Cashfree or Razorpay set up, or faked in a test). */
     static linksAvailable() {
-        return mockLinks() || !!(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
+        return mockLinks() || CashfreePg.on('call_links') || !!(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
     }
 
     /** Book it. Returns the new booking, and the payment link when one was sent. */
@@ -209,7 +210,7 @@ export class CallBookingService {
                 // No link, no booking: it would sit unpaid with nothing to pay it with.
                 await db.delete(serviceRequests).where(eq(serviceRequests.id, sr.id)).catch(() => {});
                 logger.error('[CALL_BOOKING] Payment link failed; booking withdrawn', { error: e?.message });
-                throw new CallBookingError(`Razorpay could not make the payment link (${e?.error?.description ?? e?.message ?? 'unknown error'}). Nothing was booked; try again, or choose "Pay after the service".`, 502, 'LINK_FAILED');
+                throw new CallBookingError(`${CashfreePg.on('call_links') ? 'Cashfree' : 'Razorpay'} could not make the payment link (${e?.error?.description ?? e?.message ?? 'unknown error'}). Nothing was booked; try again, or choose "Pay after the service".`, 502, 'LINK_FAILED');
             }
             payment = { ...payment, ...(await this.sendLink(sr.id, link, { name, phone, email, service: q.service.name, ref: sr.serviceId, amount: priced.dueNow }, ['sms', ...(email ? ['email' as const] : []), 'whatsapp'], true)) };
             NotificationService.notify(userId, 'Pay to confirm your booking',
@@ -229,10 +230,24 @@ export class CallBookingService {
 
     // ── Payment links ──────────────────────────────────────────────────────
 
-    /** A Razorpay payment link for the booking fee. Razorpay texts it (and emails it when there is an email). */
+    /**
+     * A payment link for the booking fee: at Cashfree when CASHFREE_PG_FLOWS has
+     * call_links (its id starts cfl_), otherwise Razorpay. The gateway texts it
+     * (and emails it when there is an email).
+     */
     private static async makeLink(sr: { id: number; ref: string; service: string }, amount: number, who: { name: string; phone: string; email: string | null }): Promise<Link> {
         const expiresAt = new Date(Date.now() + LINK_DAYS * 86_400_000);
         if (mockLinks()) return { id: `plink_test_${sr.id}_${Date.now().toString(36)}`, url: `https://rzp.io/i/test-${sr.ref}`, expiresAt };
+        if (CashfreePg.on('call_links')) {
+            const linkId = CashfreePg.safeId(`${CF_LINK_PREFIX}${sr.ref}_${Date.now().toString(36)}`);
+            const l = await CashfreePg.createLink({
+                linkId, amountPaise: Math.round(amount * 100), purpose: `UniteFix booking ${sr.ref}: ${sr.service}`,
+                customer: { name: who.name || 'Customer', phone: who.phone, email: who.email },
+                expiresAt, notify: { sms: true, email: !!who.email }, reminders: true,
+                notes: { service_request_id: String(sr.id), payment_type: 'booking_charge', booked_via: 'call' },
+            });
+            return { id: l.link_id, url: l.link_url, expiresAt };
+        }
         const { PaymentService } = await import('./payment.service');
         const rp: any = await PaymentService.client();
         const link = await rp.paymentLink.create({
@@ -259,7 +274,7 @@ export class CallBookingService {
                 const w = await WhatsAppService.sendPaymentLink(p.phone, { name: p.name, service: p.service, ref: p.ref, amount: p.amount, url: link.url });
                 sends.push({ channel: 'whatsapp', at: now, ok: w.sent, ...(w.sent ? {} : { detail: w.reason === 'not_configured' ? 'WhatsApp is not set up yet: send it from WhatsApp Web' : w.detail }) });
             } else if (fresh) {
-                sends.push({ channel: ch, at: now, ok: true, detail: 'Sent by Razorpay' });
+                sends.push({ channel: ch, at: now, ok: true, detail: CashfreePg.isCfLink(link.id) ? 'Sent by Cashfree' : 'Sent by Razorpay' });
             } else {
                 try {
                     if (!mockLinks()) {
@@ -300,7 +315,9 @@ export class CallBookingService {
         if (wanted.includes('email') && !email) throw new CallBookingError('Enter the customer\'s email to send it by email.');
         const amount = BillingEngine.amountDueAtBooking(sr.pricingSnapshot as any, sr.bookingFee ?? 0);
         const p10 = phone10(phone);
-        const stale = !sr.paymentLinkId || sr.paymentLinkStatus !== 'created' || (sr.paymentLinkExpiresAt && sr.paymentLinkExpiresAt.getTime() < Date.now() + 3_600_000) || !!newEmail;
+        const stale = !sr.paymentLinkId || sr.paymentLinkStatus !== 'created' || (sr.paymentLinkExpiresAt && sr.paymentLinkExpiresAt.getTime() < Date.now() + 3_600_000) || !!newEmail
+            // Cashfree has no "send it again": an SMS or email resend is a fresh link (the old one is cancelled).
+            || (CashfreePg.isCfLink(sr.paymentLinkId) && wanted.some(c => c !== 'whatsapp'));
         let link: Link, fresh = false;
         if (stale) {
             if (sr.paymentLinkId && sr.paymentLinkStatus === 'created') await this.cancelLink(sr.paymentLinkId);
@@ -339,9 +356,14 @@ export class CallBookingService {
         return { id, ref: sr.serviceId };
     }
 
-    /** Cancel a link at Razorpay so it can no longer be paid. Never throws. */
+    /** Cancel a link at its gateway so it can no longer be paid. Never throws. */
     static async cancelLink(linkId: string) {
         if (mockLinks() || linkId.startsWith('plink_test_')) return;
+        if (CashfreePg.isCfLink(linkId)) {
+            try { await CashfreePg.cancelLink(linkId); }
+            catch (e: any) { logger.warn('[CALL_BOOKING] Could not cancel Cashfree payment link', { linkId, error: e?.message }); }
+            return;
+        }
         try {
             const { PaymentService } = await import('./payment.service');
             await ((await PaymentService.client()) as any).paymentLink.cancel(linkId);
@@ -368,7 +390,18 @@ export class CallBookingService {
     static async linkPaid(payload: any) {
         const link = payload?.payment_link?.entity;
         const pay = payload?.payment?.entity;
-        const srId = Number(link?.notes?.service_request_id);
+        return this.linkPaidWith({
+            serviceRequestId: Number(link?.notes?.service_request_id), linkId: link?.id, provider: 'razorpay',
+            pay: pay?.id ? { id: pay.id, order_id: pay.order_id ?? null, amount: pay.amount, method: pay.method ?? null } : null,
+        });
+    }
+
+    /**
+     * A booking link paid, from either gateway. For Cashfree the payment was
+     * fetched back from Cashfree first; pay.id is then cfpay_<id>. Amount in paise.
+     */
+    static async linkPaidWith(p: { serviceRequestId: number; linkId: string; provider: 'razorpay' | 'cashfree'; pay: { id: string; order_id: string | null; amount: number; method: string | null } | null }) {
+        const srId = p.serviceRequestId, pay = p.pay, link = { id: p.linkId };
         if (!Number.isInteger(srId) || !pay?.id) return { handled: false };
         const [sr] = await db.select().from(serviceRequests).where(eq(serviceRequests.id, srId)).limit(1);
         if (!sr) return { handled: false };
@@ -381,7 +414,7 @@ export class CallBookingService {
                     .where(and(eq(paymentTransactions.razorpayOrderId, pay.order_id), eq(paymentTransactions.eventType, 'order_created' as any))).limit(1);
                 if (!order) await tx.insert(paymentTransactions).values({
                     serviceRequestId: srId, razorpayOrderId: pay.order_id, amount: pay.amount, currency: 'INR', eventType: 'order_created' as any, status: 'pending' as any,
-                    metadata: { paymentType: 'booking_charge', via: 'payment_link', paymentLinkId: link.id },
+                    metadata: { paymentType: 'booking_charge', via: 'payment_link', paymentLinkId: link.id, provider: p.provider },
                 } as any);
             }
             const [seen] = await tx.select({ id: paymentTransactions.id }).from(paymentTransactions).where(and(
@@ -389,7 +422,7 @@ export class CallBookingService {
             if (!seen) await tx.insert(paymentTransactions).values({
                 serviceRequestId: srId, razorpayOrderId: pay.order_id ?? null, razorpayPaymentId: pay.id, amount: pay.amount, currency: 'INR',
                 eventType: 'payment_captured' as any, status: 'captured' as any, method: pay.method ?? null,
-                metadata: { paymentType: 'booking_charge', via: 'payment_link', paymentLinkId: link.id },
+                metadata: { paymentType: 'booking_charge', via: 'payment_link', paymentLinkId: link.id, provider: p.provider },
             } as any);
         });
 
@@ -413,7 +446,9 @@ export class CallBookingService {
 
     /** Webhook payment_link.expired / .cancelled. */
     static async linkEnded(payload: any, status: 'expired' | 'cancelled') {
-        const id = payload?.payment_link?.entity?.id;
+        return this.linkEndedById(payload?.payment_link?.entity?.id, status);
+    }
+    static async linkEndedById(id: string | null | undefined, status: 'expired' | 'cancelled') {
         if (!id) return;
         await db.update(serviceRequests).set({ paymentLinkStatus: status } as any).where(and(eq(serviceRequests.paymentLinkId, id), eq(serviceRequests.paymentLinkStatus, 'created')));
     }
