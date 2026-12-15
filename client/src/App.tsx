@@ -67,6 +67,7 @@ import NewsAdminPage from "@/pages/admin/news";
 import { WeakPasswordBanner } from "@/components/admin/WeakPasswordBanner";
 import { useAdminMe } from "@/lib/admin-auth";
 import { getDashboardRole } from "@/lib/operator-auth";
+import { hasWebSession, forgetStoredToken } from "@/lib/web-session";
 import { TwoStepPrompt } from "@/components/security/TwoStepPrompt";
 
 /**
@@ -174,31 +175,20 @@ function Router() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   const checkAuthentication = () => {
-    const token = localStorage.getItem("adminToken");
+    // A sign-in from before the cookie change (a token in localStorage) is not
+    // used any more: dropping it is the one-time sign-out of 17 Dec 2026.
+    forgetStoredToken();
     const adminUser = localStorage.getItem("adminUser");
 
-    if (token && adminUser) {
-      // Verify token is still valid by checking expiration
-      try {
-        const payload = JSON.parse(atob(token.split('.')[1]));
-        if (payload.exp * 1000 > Date.now()) {
-          setIsAuthenticated(true);
-          return true;
-        } else {
-          // Token expired, clear storage
-          localStorage.removeItem("adminToken");
-          localStorage.removeItem("adminUser");
-          setIsAuthenticated(false);
-        }
-      } catch (error) {
-        // Invalid token, clear storage
-        localStorage.removeItem("adminToken");
-        localStorage.removeItem("adminUser");
-        setIsAuthenticated(false);
-      }
-    } else {
-      setIsAuthenticated(false);
+    // The sign-in itself is an HttpOnly cookie the page can't read; its
+    // readable partner cookie expires with it (8 hours). The server still
+    // checks every call, and a 401 signs the page out.
+    if (hasWebSession() && adminUser) {
+      setIsAuthenticated(true);
+      return true;
     }
+    if (adminUser && !hasWebSession()) localStorage.removeItem("adminUser");
+    setIsAuthenticated(false);
     return false;
   };
 

@@ -51,7 +51,7 @@ async function main() {
     page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text().slice(0, 200)}`); });
     page.on('pageerror', e => errors.push(`page: ${e.message.slice(0, 200)}`));
     await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-    await page.evaluate(([tk, u]) => { localStorage.setItem('adminToken', tk); localStorage.setItem('adminUser', u); }, [T, JSON.stringify({ id: pr.id, username: l.username, role: 'partner' })]);
+    await page.evaluate(([tk, u]) => { (document.cookie = 'uf_s=' + encodeURIComponent(tk) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u); }, [T, JSON.stringify({ id: pr.id, username: l.username, role: 'partner' })]);
     await page.goto(`${BASE}/partner/broadband/plans`, { waitUntil: 'networkidle' });
     await page.getByText('Price grid').waitFor({ timeout: 20000 }).catch(async (e) => {
         await page.screenshot({ path: `${OUT}/not-loaded.png`, fullPage: true });

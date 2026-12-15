@@ -25,6 +25,7 @@ import { HubPage, Panel, Chip, Empty, Stat, HubSelect, Thead } from "@/component
 import { uploadPhoto } from "@/pages/hub/events-showcase";
 import { previewOf } from "@/lib/pdf";
 import { ProStatus } from "@/pages/hub/news-pro";
+import { sessionHeaders } from "@/lib/web-session";
 
 type Paper = { id: number; name: string; language: string; city: string | null; frequency: string; description: string | null; logoUrl: string | null; status: string; reviewNote: string | null; archiveUntil: string | null };
 type Price = { months: number; pricePaise: number; gstPaise: number; totalPaise: number; gstRate: number; perMonthPaise: number };
@@ -180,7 +181,7 @@ function uploadWithProgress(fd: FormData, onProgress: (pct: number) => void) {
   return new Promise<any>((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open("POST", "/api/hub/news/editions");
-    x.setRequestHeader("Authorization", `Bearer ${localStorage.getItem("adminToken") ?? ""}`);
+    for (const [k, v] of Object.entries(sessionHeaders())) x.setRequestHeader(k, v);
     x.upload.onprogress = e => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
     x.onload = () => {
       let body: any = null; try { body = JSON.parse(x.responseText); } catch { /* not JSON */ }

@@ -56,7 +56,7 @@ async function main() {
         const p = await b.newPage({ viewport: { width: 1360, height: 1100 } });
         const errors: string[] = []; p.on('pageerror', e => errors.push(e.message));
         await p.goto(BASE + '/admin/login');
-        await p.evaluate(([k, u]) => { localStorage.setItem('adminToken', k); localStorage.setItem('adminUser', u); }, [tok, JSON.stringify(login.admin ?? {})]);
+        await p.evaluate(([k, u]) => { (document.cookie = 'uf_s=' + encodeURIComponent(k) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u); }, [tok, JSON.stringify(login.admin ?? {})]);
         await p.goto(BASE + '/admin/travel/live', { waitUntil: 'networkidle' });
         const live = p.getByTestId(`live-${code}`);
         await live.waitFor({ timeout: 8000 });

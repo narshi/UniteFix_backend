@@ -25,7 +25,7 @@ async function main() {
         let calls = 0;
         p.on('request', r => { if (/\/api\/admin\/services\?/.test(r.url())) calls++; });
         await p.goto(BASE + '/admin/login');
-        await p.evaluate(([t, u]) => { localStorage.setItem('adminToken', t); localStorage.setItem('adminUser', u); }, [login.token, JSON.stringify(login.admin ?? {})]);
+        await p.evaluate(([t, u]) => { (document.cookie = 'uf_s=' + encodeURIComponent(t) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u); }, [login.token, JSON.stringify(login.admin ?? {})]);
         await p.goto(BASE + '/services', { waitUntil: 'networkidle' });
         const before = calls;
         // A booking made after the page loaded (as a customer would, from the app).

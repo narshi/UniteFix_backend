@@ -15,6 +15,7 @@ import bcrypt from 'bcrypt';
 import { db, runStartupMigrations } from '../../server/db';
 import { registerRoutes } from '../../server/routes';
 import { adminUsers } from '../../shared/schema';
+import { webSessionFromCookie } from '../../server/lib/web-session';
 
 export const results: Array<{ name: string; pass: boolean }> = [];
 export function check(name: string, pass: boolean, detail = '') {
@@ -43,6 +44,7 @@ export async function bootServer() {
     // webhook routes verify their signature against req.rawBody.
     app.use(express.json({ limit: '5mb', verify: (req, _res, buf) => { if (buf?.length) (req as any).rawBody = Buffer.from(buf); } }));
     app.use(express.urlencoded({ extended: false }));
+    app.use(webSessionFromCookie());   // the website's sign-in cookie, as in server/index.ts
     const server = await registerRoutes(app);
     app.use((err: any, _req: any, res: any, _next: any) => {
         if (err?.name === 'ZodError') return res.status(400).json({ success: false, message: 'Invalid input', issues: err.issues });

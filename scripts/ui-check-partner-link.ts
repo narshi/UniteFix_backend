@@ -67,7 +67,7 @@ async function main() {
         // The partner's Hub.
         const h = await b.newPage({ viewport: { width: 1360, height: 900 } });
         await h.goto(BASE + '/admin/login');
-        await h.evaluate(([tk, u]) => { localStorage.setItem('adminToken', tk); localStorage.setItem('adminUser', u); }, [login.token, JSON.stringify(login.admin ?? {})]);
+        await h.evaluate(([tk, u]) => { (document.cookie = 'uf_s=' + encodeURIComponent(tk) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u); }, [login.token, JSON.stringify(login.admin ?? {})]);
         await h.goto(BASE + '/partner/field/jobs', { waitUntil: 'networkidle' });
         await h.getByText('Your customer link').waitFor({ timeout: 10_000 });
         const ht = await h.locator('body').innerText();

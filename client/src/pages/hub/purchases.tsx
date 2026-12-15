@@ -15,6 +15,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
 import { inr, openAuthedPdf } from "@/lib/hub";
 import { HubPage, Panel, Chip, Empty, Stat } from "@/components/hub/ui";
+import { sessionHeaders } from "@/lib/web-session";
 
 type Doc = { id: number; docKind: string; number: string; purpose: string; issuedAt: string; taxable: number; cgst: number; sgst: number; igst: number; total: number; periodFrom: string | null };
 type Bill = { id: number; supplierName: string; supplierGstin: string | null; billNumber: string; billDate: string; taxable: number; cgst: number; sgst: number; igst: number; total: number; fileUrl: string | null };
@@ -37,7 +38,7 @@ export default function HubPurchases() {
       const fd = new FormData();
       Object.entries(f).forEach(([k, v]) => { if (String(v).trim()) fd.append(k, String(v).trim()); });
       if (file) fd.append("file", file);
-      const res = await fetch("/api/hub/purchases/bills", { method: "POST", headers: { Authorization: `Bearer ${localStorage.getItem("adminToken") ?? ""}` }, body: fd });
+      const res = await fetch("/api/hub/purchases/bills", { method: "POST", headers: sessionHeaders(), body: fd });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(`${res.status}: ${JSON.stringify(body)}`);
       qc.invalidateQueries({ queryKey: ["/api/hub/purchases"] });
@@ -51,7 +52,7 @@ export default function HubPurchases() {
   };
   const downloadCsv = async () => {
     try {
-      const res = await fetch("/api/hub/purchases/register.csv", { headers: { Authorization: `Bearer ${localStorage.getItem("adminToken") ?? ""}` } });
+      const res = await fetch("/api/hub/purchases/register.csv", { headers: sessionHeaders() });
       if (!res.ok) throw new Error(`${res.status}`);
       const blob = await res.blob();
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "purchase-register.csv"; a.click();

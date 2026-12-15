@@ -3,18 +3,22 @@
  * 401, which apiRequest would read as "session over" and sign the person out.
  */
 
+import { sessionHeaders, forgetStoredToken, WEB_SIGN_IN_HEADER } from "./web-session";
+
 export interface TwoStepResult { ok: boolean; status: number; body: any }
 
 export async function twoStepCall(path: string, body: Record<string, unknown> = {}, method: "POST" | "GET" = "POST"): Promise<TwoStepResult> {
-  const token = localStorage.getItem("adminToken");
   const res = await fetch(path, {
     method,
+    credentials: "same-origin",
     headers: {
       ...(method === "POST" ? { "Content-Type": "application/json" } : {}),
+      // A finished sign-in comes back as cookies, not a token (server/lib/web-session.ts).
+      ...WEB_SIGN_IN_HEADER,
       // Mid-login calls carry the half sign-in token in the body instead, and the
-      // password step carries none: an old saved token from an ended sign-in
-      // would be refused before the login is even looked at.
-      ...(token && !("mfaToken" in body) && !path.endsWith("/auth/login") ? { Authorization: `Bearer ${token}` } : {}),
+      // password step carries none: an ended sign-in would be refused before the
+      // login is even looked at.
+      ...(!("mfaToken" in body) && !path.endsWith("/auth/login") ? sessionHeaders() : {}),
     },
     body: method === "POST" ? JSON.stringify(body) : undefined,
   });
@@ -23,9 +27,12 @@ export async function twoStepCall(path: string, body: Record<string, unknown> = 
   return { ok: res.ok, status: res.status, body: json };
 }
 
-/** Save a successful sign-in the way the login page always has. */
-export function storeSignIn(data: { token: string; admin: any; passwordIsWeak?: boolean }) {
-  localStorage.setItem("adminToken", data.token);
+/**
+ * Save a successful sign-in. The token itself is in the HttpOnly cookie the
+ * server set; only the profile (name, role — nothing secret) is kept here.
+ */
+export function storeSignIn(data: { admin: any; passwordIsWeak?: boolean }) {
+  forgetStoredToken();
   localStorage.setItem("adminUser", JSON.stringify(data.admin));
   try { if (data.passwordIsWeak) localStorage.setItem("adminPasswordWeak", "1"); else localStorage.removeItem("adminPasswordWeak"); } catch { /* storage blocked */ }
 }

@@ -93,7 +93,7 @@ async function main() {
         page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource: the server responded with a status of 40[134]/.test(m.text())) errors.push(m.text().slice(0, 300)); });
         page.on('pageerror', e => errors.push(`pageerror: ${e.message.slice(0, 300)}`));
         await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-        if (ctxToken) await page.evaluate(([tk, u]) => { localStorage.setItem('adminToken', tk as string); localStorage.setItem('adminUser', u as string); }, [ctxToken, JSON.stringify(user)]);
+        if (ctxToken) await page.evaluate(([tk, u]) => { (document.cookie = 'uf_s=' + encodeURIComponent(tk as string) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u as string); }, [ctxToken, JSON.stringify(user)]);
         await page.goto(`${BASE}${path}`, { waitUntil: 'networkidle', timeout: 60_000 }).catch(e => errors.push(`nav: ${e.message.slice(0, 120)}`));
         await page.waitForTimeout(800);
         const text = (await page.locator('body').innerText().catch(() => '')).slice(0, 4000);
@@ -111,7 +111,7 @@ async function main() {
     for (const p of adminPages) await visit(staff, { id: sau.id, username: sau.username, role: 'super_admin' }, p, `admin-${String(++i).padStart(2, '0')}-${p.replace(/\W+/g, '_')}`);
     // mobile width spot check
     const mpage = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    await mpage.goto(`${BASE}/`); await mpage.evaluate(([tk, u]) => { localStorage.setItem('adminToken', tk as string); localStorage.setItem('adminUser', u as string); }, [t, JSON.stringify(userObj)]);
+    await mpage.goto(`${BASE}/`); await mpage.evaluate(([tk, u]) => { (document.cookie = 'uf_s=' + encodeURIComponent(tk as string) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u as string); }, [t, JSON.stringify(userObj)]);
     await mpage.goto(`${BASE}/partner/sales/invoices`, { waitUntil: 'networkidle' }); await mpage.waitForTimeout(600);
     const overflow = await mpage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     await mpage.screenshot({ path: `${OUT}/mobile-invoices.png` });

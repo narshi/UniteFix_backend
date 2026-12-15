@@ -23,6 +23,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
 import { useHubMe, hubCan, inr, openAuthedPdf } from "@/lib/hub";
 import { HubPage, Panel, Chip, Empty, Stat, HubSelect, Thead } from "@/components/hub/ui";
+import { sessionHeaders } from "@/lib/web-session";
 
 type Job = {
   id: number; serviceId: string; status: string; serviceName: string; categoryName: string | null; quantity: number; description: string; urgency: string | null;
@@ -235,7 +236,7 @@ export function HubFieldTechnicians() {
     if (!uploadFor) return;
     const fd = new FormData(); fd.append("file", file);
     try {
-      const res = await fetch(`/api/hub/field/technicians/${uploadFor.id}/documents/${uploadFor.kind}`, { method: "POST", headers: { Authorization: `Bearer ${localStorage.getItem("adminToken") ?? ""}` }, body: fd });
+      const res = await fetch(`/api/hub/field/technicians/${uploadFor.id}/documents/${uploadFor.kind}`, { method: "POST", headers: sessionHeaders(), body: fd });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(`${res.status}: ${JSON.stringify(body)}`);
       refresh(); toast({ title: "Uploaded", description: "UniteFix will verify it." });

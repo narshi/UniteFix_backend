@@ -194,7 +194,6 @@ export default function Sidebar({ open = false, onClose }: SidebarProps) {
 
   const handleLogout = () => {
     notifySignOut();
-    localStorage.removeItem("adminToken");
     localStorage.removeItem("adminUser");
     window.location.reload();
   };

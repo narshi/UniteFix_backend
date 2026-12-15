@@ -31,7 +31,7 @@ async function main() {
         const p = await b.newPage({ viewport: { width: 1360, height: 1000 } });
         const errors: string[] = []; p.on('pageerror', e => errors.push(e.message));
         await p.goto(BASE + '/admin/login');
-        await p.evaluate(([t, u]) => { localStorage.setItem('adminToken', t); localStorage.setItem('adminUser', u); }, [login.token, JSON.stringify(login.admin ?? {})]);
+        await p.evaluate(([t, u]) => { (document.cookie = 'uf_s=' + encodeURIComponent(t) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u); }, [login.token, JSON.stringify(login.admin ?? {})]);
         await p.goto(BASE + '/admin/home-screen', { waitUntil: 'networkidle' });
         check('the page opens and offers season quick starts', await p.getByText('Home screen', { exact: true }).first().isVisible());
         await p.screenshot({ path: `${OUT}/home-screen-page.png`, fullPage: true });

@@ -13,6 +13,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { Database, Table2, Play, KeyRound, Search, AlertTriangle, Loader2, Copy, X, WrapText } from "lucide-react";
 import { fetchWithStepUp } from "@/lib/two-step";
+import { sessionHeaders } from "@/lib/web-session";
 
 interface Column {
   name: string;
@@ -87,13 +88,12 @@ export default function DeveloperPage() {
     try {
       // Direct fetch (not apiRequest) so the 428 "needs confirmation" body is
       // readable — apiRequest turns any non-2xx into a plain thrown Error.
-      const adminToken = localStorage.getItem("adminToken");
       const res = await fetchWithStepUp("/api/admin/db/query", {
         method: "POST",
         credentials: "include",
         headers: {
           "Content-Type": "application/json",
-          ...(adminToken ? { Authorization: `Bearer ${adminToken}` } : {}),
+          ...sessionHeaders(),
         },
         body: JSON.stringify({ sql: sqlText, confirm, ...(confirm ? { password } : {}) }),
       });

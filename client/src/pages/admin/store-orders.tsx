@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Search, FileText, Truck, PackageCheck, CheckCircle2, XCircle, RotateCcw, Mail, Printer, Settings2 } from "lucide-react";
 import { IndiaPostBookDialog, ParcelTrail, TRACKING_TONE, TRACKING_WORD } from "@/components/store/IndiaPost";
 import ShippingSetup from "@/components/store/ShippingSetup";
+import { sessionHeaders } from "@/lib/web-session";
 
 type Order = {
   id: number; code: string; status: string; statusLabel: string; createdAt: string; total: number; tax: number; seller: string; soldByUnitefix: boolean;
@@ -75,14 +76,14 @@ export default function StoreOrdersPage() {
 
   const openDoc = async (orderId: number, docId: number) => {
     try {
-      const res = await fetch(`/api/admin/store/orders/${orderId}/documents/${docId}`, { headers: { Authorization: `Bearer ${localStorage.getItem("adminToken") ?? ""}` } });
+      const res = await fetch(`/api/admin/store/orders/${orderId}/documents/${docId}`, { headers: sessionHeaders() });
       if (!res.ok) throw new Error(`${res.status}`);
       window.open(URL.createObjectURL(await res.blob()), "_blank");
     } catch { toast({ title: "Could not open the document", variant: "destructive" }); }
   };
   const openLabel = async (orderId: number) => {
     try {
-      const res = await fetch(`/api/admin/store/orders/${orderId}/label.pdf`, { headers: { Authorization: `Bearer ${localStorage.getItem("adminToken") ?? ""}` } });
+      const res = await fetch(`/api/admin/store/orders/${orderId}/label.pdf`, { headers: sessionHeaders() });
       if (!res.ok) throw new Error(((await res.json().catch(() => null)) as any)?.message ?? `${res.status}`);
       window.open(URL.createObjectURL(await res.blob()), "_blank");
     } catch (e) { toast({ title: "No label", description: e instanceof Error ? e.message : undefined, variant: "destructive" }); }

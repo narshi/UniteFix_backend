@@ -15,6 +15,7 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
+import { hasWebSession } from "./web-session";
 
 export type DashboardRole = "admin" | "super_admin" | "operator" | "partner" | null;
 
@@ -34,14 +35,16 @@ export interface OperatorMe {
   pincodes: string[];
 }
 
-/** The role claim from the stored dashboard token, or null if there isn't one. */
+/**
+ * The signed-in role, from the profile saved at sign-in, or null when signed out.
+ * (The token is in an HttpOnly cookie the page can't read. This only picks
+ * which screens to show; the server checks the role on every call.)
+ */
 export function getDashboardRole(): DashboardRole {
-  const token = localStorage.getItem("adminToken");
-  if (!token) return null;
+  if (!hasWebSession()) return null;
 
   try {
-    const payload = JSON.parse(atob(token.split(".")[1]));
-    const role = payload?.role;
+    const role = JSON.parse(localStorage.getItem("adminUser") ?? "null")?.role;
     return role === "admin" || role === "super_admin" || role === "operator" || role === "partner" ? role : null;
   } catch {
     return null;

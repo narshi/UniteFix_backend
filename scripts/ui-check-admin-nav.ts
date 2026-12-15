@@ -30,7 +30,7 @@ async function main() {
         const p = await b.newPage({ viewport: { width: 1360, height: 1000 } });
         const errors: string[] = []; p.on('pageerror', e => errors.push(e.message));
         await p.goto(BASE + '/admin/login');
-        await p.evaluate(([t, u]) => { localStorage.setItem('adminToken', t); localStorage.setItem('adminUser', u); localStorage.removeItem('adminNavOpenGroups'); }, [login.token, JSON.stringify(login.admin ?? {})]);
+        await p.evaluate(([t, u]) => { (document.cookie = 'uf_s=' + encodeURIComponent(t) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u); localStorage.removeItem('adminNavOpenGroups'); }, [login.token, JSON.stringify(login.admin ?? {})]);
         await p.goto(BASE + '/admin/whatsapp', { waitUntil: 'networkidle' });
         const nav = p.getByRole('navigation').first();
         await nav.getByRole('button', { name: /Settings & System/ }).waitFor({ timeout: 8000 });

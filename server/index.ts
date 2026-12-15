@@ -8,6 +8,7 @@ import { setupVite, serveStatic, log } from "./vite";
 import { pool, runStartupMigrations } from "./db";
 import logger from "./lib/logger";
 import { clientErrorFor } from "./lib/client-errors";
+import { webSessionFromCookie } from "./lib/web-session";
 import { startBackgroundJobs, stopBackgroundJobs } from "./services/task_queues";
 import { requestIdMiddleware } from "./middleware/request-id";
 
@@ -111,6 +112,9 @@ app.use(express.json({
   },
 }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+// The website's sign-in cookie → Authorization, for calls that prove they come
+// from our page (X-CSRF-Token). Before the routes and their rate limits.
+app.use(webSessionFromCookie());
 
 // P1: Health check endpoint (before auth/logging middleware)
 app.get("/api/health", async (_req: Request, res: Response) => {

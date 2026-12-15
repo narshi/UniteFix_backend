@@ -10,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiRequest, notifySignOut } from "@/lib/queryClient";
 import type { HubModule, HubPermission, HubRole } from "@shared/hub";
 import { ROLE_PERMISSIONS } from "@shared/hub";
+import { sessionHeaders } from "@/lib/web-session";
 
 export interface HubMe {
   businessPartnerId: number;
@@ -53,14 +54,13 @@ export const inr = (n: number | null | undefined) =>
 
 export function signOut() {
   notifySignOut();
-  localStorage.removeItem("adminToken");
   localStorage.removeItem("adminUser");
   window.location.href = "/";
 }
 
 /** Open a PDF that needs the sign-in token (tax invoices, statements) in a new tab. */
 export async function openAuthedPdf(url: string) {
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${localStorage.getItem("adminToken") ?? ""}` } });
+  const res = await fetch(url, { headers: sessionHeaders() });
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
   const blob = await res.blob();
   const href = URL.createObjectURL(blob);
@@ -127,7 +127,7 @@ export function cashfreeCheckout(opts: { paymentSessionId: string; mode: "sandbo
 
 /** Download a file that needs the sign-in token (CSV registers, GSTR-1 JSON). */
 export async function downloadAuthed(url: string, filename: string) {
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${localStorage.getItem("adminToken") ?? ""}` } });
+  const res = await fetch(url, { headers: sessionHeaders() });
   if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
   const href = URL.createObjectURL(await res.blob());
   const a = document.createElement("a"); a.href = href; a.download = filename; a.click();

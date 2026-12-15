@@ -16,6 +16,7 @@ import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
 import { useHubMe, hubCan, inr, openAuthedPdf } from "@/lib/hub";
 import { HubPage, Panel, Chip, Empty, Stat, HubSelect, Thead } from "@/components/hub/ui";
 import { IndiaPostBookDialog, ParcelTrail, TRACKING_WORD } from "@/components/store/IndiaPost";
+import { sessionHeaders } from "@/lib/web-session";
 
 type Listing = {
   id: number; name: string; description: string | null; categoryId: number | null; categoryName: string | null; price: number; mrp: number | null; stock: number;
@@ -83,7 +84,7 @@ export function HubStoreListings() {
     if (!imgFor) return;
     const fd = new FormData(); fd.append("file", file);
     try {
-      const res = await fetch(`/api/hub/store/listings/${imgFor}/images`, { method: "POST", headers: { Authorization: `Bearer ${localStorage.getItem("adminToken") ?? ""}` }, body: fd });
+      const res = await fetch(`/api/hub/store/listings/${imgFor}/images`, { method: "POST", headers: sessionHeaders(), body: fd });
       if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
       refresh(); toast({ title: "Image added" });
     } catch (e) { fail(toast, "Upload failed")(e); } finally { setImgFor(null); if (fileRef.current) fileRef.current.value = ""; }

@@ -31,6 +31,7 @@ import {
   exportCsv, timestampedName,
 } from "@/components/admin/table";
 import { Download } from "lucide-react";
+import { sessionHeaders } from "@/lib/web-session";
 
 type Withdrawal = {
   request: {
@@ -203,12 +204,10 @@ export default function WithdrawalsPage() {
       formData.append('proof', proof);
       formData.append('mode', mode);
       if (reference) formData.append('reference', reference);
-
-      const adminToken = localStorage.getItem("adminToken");
       const res = await fetchWithStepUp(`/api/admin/withdrawals/${id}/approve-manual`, {
         method: 'POST',
         credentials: 'include',
-        headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : undefined,
+        headers: sessionHeaders(),
         body: formData,
       });
       if (!res.ok) {

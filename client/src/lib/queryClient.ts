@@ -1,5 +1,6 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 import { askForStepUp } from "./two-step";
+import { hasWebSession, sessionHeaders, forgetStoredToken } from "./web-session";
 
 /**
  * Endpoints that need the dashboard's bearer token.
@@ -56,10 +57,10 @@ function isAdminSessionOver(status: number, url: string, body: string): boolean 
  * with keepalive, so it still goes out when the page reloads straight after.
  */
 export function notifySignOut(): void {
-    const token = localStorage.getItem("adminToken");
-    if (!token) return;
+    forgetStoredToken();
     try {
-        fetch("/api/admin/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` }, keepalive: true }).catch(() => {});
+        // The server ends the session and clears both sign-in cookies.
+        fetch("/api/admin/auth/logout", { method: "POST", credentials: "same-origin", headers: sessionHeaders(), keepalive: true }).catch(() => {});
     } catch { /* never block signing out */ }
 }
 
@@ -68,7 +69,7 @@ function needsStepUp(status: number, text: string): boolean {
 }
 
 function endAdminSession(): void {
-    localStorage.removeItem("adminToken");
+    notifySignOut();
     localStorage.removeItem("adminUser");
     window.location.reload();
 }
@@ -106,14 +107,14 @@ export async function apiRequest(
   retried = false
 ): Promise<any> {
   // Add admin token to requests if available
-  const adminToken = localStorage.getItem("adminToken");
+  const signedIn = hasWebSession();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
 
   // Add the dashboard token to admin, operator-portal and service partner routes
-  if (adminToken && isDashboardCall(url)) {
-    headers.Authorization = `Bearer ${adminToken}`;
+  if (signedIn && isDashboardCall(url)) {
+    Object.assign(headers, sessionHeaders());
   }
 
   const res = await fetch(url, {
@@ -153,12 +154,12 @@ export const getQueryFn: <T>(options: {
   ({ on401: unauthorizedBehavior }) =>
     async ({ queryKey }) => {
       const url = queryKey[0] as string;
-      const adminToken = localStorage.getItem("adminToken");
+      const signedIn = hasWebSession();
       const headers: Record<string, string> = {};
 
       // Add the dashboard token to admin, operator-portal and service partner routes
-      if (adminToken && isDashboardCall(url)) {
-        headers.Authorization = `Bearer ${adminToken}`;
+      if (signedIn && isDashboardCall(url)) {
+        Object.assign(headers, sessionHeaders());
       }
 
       const res = await fetch(url, {

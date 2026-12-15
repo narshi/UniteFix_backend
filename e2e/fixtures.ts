@@ -39,10 +39,10 @@ async function adminLogin(page: Page): Promise<string> {
   await page.waitForSelector('nav, aside', { timeout: 15000 });
 
   // Extract the admin token from localStorage
-  const token = await page.evaluate(() => localStorage.getItem('adminToken'));
+  const token = await page.evaluate(() => document.cookie.split(';').map(c => c.trim()).find(c => c.startsWith('uf_csrf='))?.slice(8) || null);
 
   if (!token) {
-    throw new Error('Admin login failed — no token found in localStorage');
+    throw new Error('Admin login failed — no sign-in cookie');
   }
 
   return token;
@@ -104,12 +104,12 @@ export async function getToastText(page: Page): Promise<string> {
 export async function apiRequest(page: Page, method: string, url: string, body?: any) {
   return page.evaluate(
     async ({ method, url, body }) => {
-      const token = localStorage.getItem('adminToken');
+      const token = document.cookie.split(';').map(c => c.trim()).find(c => c.startsWith('uf_csrf='))?.slice(8) || null;
       const res = await fetch(url, {
         method,
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(token ? { 'X-CSRF-Token': token } : {}),
         },
         body: body ? JSON.stringify(body) : undefined,
       });

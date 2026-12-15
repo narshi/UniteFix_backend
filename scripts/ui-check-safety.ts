@@ -47,7 +47,7 @@ async function main() {
         const p = await b.newPage({ viewport: { width: 1360, height: 1100 } });
         const errors: string[] = []; p.on('pageerror', e => errors.push(e.message));
         await p.goto(BASE + '/admin/login');
-        await p.evaluate(([tk, u]) => { localStorage.setItem('adminToken', tk); localStorage.setItem('adminUser', u); }, [login.token, JSON.stringify(login.admin ?? {})]);
+        await p.evaluate(([tk, u]) => { (document.cookie = 'uf_s=' + encodeURIComponent(tk) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u); }, [login.token, JSON.stringify(login.admin ?? {})]);
         await p.goto(BASE + '/admin/travel/trips', { waitUntil: 'networkidle' });
         await p.getByRole('button', { name: 'Booked' }).click();
         const card = p.getByTestId(`trip-${code}`);

@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
 import { inr, openAuthedPdf } from "@/lib/hub";
 import { HubPage, Panel, Chip, Empty, Stat } from "@/components/hub/ui";
+import { sessionHeaders } from "@/lib/web-session";
 
 type Money = {
   owedToYou: number; youOwe: number; nextPayout: number; offsetNext: number;
@@ -95,7 +96,7 @@ function BankCard() {
       const fd = new FormData();
       Object.entries(form).forEach(([k, v]) => fd.append(k, v));
       fd.append("proof", proof);
-      const res = await fetch("/api/hub/bank/change-requests", { method: "POST", headers: { Authorization: `Bearer ${localStorage.getItem("adminToken") ?? ""}` }, body: fd });
+      const res = await fetch("/api/hub/bank/change-requests", { method: "POST", headers: sessionHeaders(), body: fd });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body?.message ?? `Request failed (${res.status})`);
       toast({ title: "Request sent", description: body?.message });

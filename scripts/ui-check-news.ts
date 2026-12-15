@@ -82,7 +82,7 @@ async function main() {
     const overflow = async (page: Page, tag: string) => { if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) errors.push(`${tag}: horizontal overflow`); };
     const signIn = async (page: Page, token: string, user: object) => {
         await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-        await page.evaluate(([tk, u]) => { localStorage.setItem('adminToken', tk); localStorage.setItem('adminUser', u); }, [token, JSON.stringify(user)]);
+        await page.evaluate(([tk, u]) => { (document.cookie = 'uf_s=' + encodeURIComponent(tk) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u); }, [token, JSON.stringify(user)]);
     };
 
     // ── Hub: the paper, then the upload with the real PDF ──

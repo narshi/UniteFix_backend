@@ -31,7 +31,7 @@ test.describe('Admin Authentication', () => {
     await page.waitForSelector('nav, aside', { timeout: 15000 });
 
     // Token should be stored
-    const token = await page.evaluate(() => localStorage.getItem('adminToken'));
+    const token = await page.evaluate(() => document.cookie.split(';').map(c => c.trim()).find(c => c.startsWith('uf_csrf='))?.slice(8) || null);
     expect(token).toBeTruthy();
   });
 
@@ -64,7 +64,7 @@ test.describe('Admin Authentication', () => {
 
     // Should still see dashboard (not redirected to login)
     await adminPage.waitForSelector('nav, aside', { timeout: 10000 });
-    const token = await adminPage.evaluate(() => localStorage.getItem('adminToken'));
+    const token = await adminPage.evaluate(() => document.cookie.split(';').map(c => c.trim()).find(c => c.startsWith('uf_csrf='))?.slice(8) || null);
     expect(token).toBeTruthy();
   });
 
@@ -75,7 +75,7 @@ test.describe('Admin Authentication', () => {
 
     // Token should be cleared
     await adminPage.waitForTimeout(2000);
-    const token = await adminPage.evaluate(() => localStorage.getItem('adminToken'));
+    const token = await adminPage.evaluate(() => document.cookie.split(';').map(c => c.trim()).find(c => c.startsWith('uf_csrf='))?.slice(8) || null);
     expect(token).toBeNull();
   });
 });

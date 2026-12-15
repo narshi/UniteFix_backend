@@ -16,6 +16,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
 import { useHubMe, hubCan } from "@/lib/hub";
 import { HubPage, Panel, Chip } from "@/components/hub/ui";
+import { sessionHeaders } from "@/lib/web-session";
 
 type Onboarding = {
   status: string; submittedAt: string | null; rejectionReason: string | null; verticals: string[]; readyToSubmit: boolean;
@@ -52,7 +53,7 @@ export default function HubOnboarding() {
       fd.append("docType", code);
       fd.append("file", file);
       if (expiry[code]) fd.append("expiresAt", expiry[code]);
-      const res = await fetch("/api/hub/documents", { method: "POST", headers: { Authorization: `Bearer ${localStorage.getItem("adminToken") ?? ""}` }, body: fd });
+      const res = await fetch("/api/hub/documents", { method: "POST", headers: sessionHeaders(), body: fd });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(`${res.status}: ${JSON.stringify(body)}`);
       toast({ title: "Uploaded" });

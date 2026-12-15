@@ -40,7 +40,7 @@ async function main() {
         const p = await b.newPage({ viewport: { width: 1360, height: 900 } });
         const errors: string[] = []; p.on('pageerror', e => errors.push(e.message));
         await p.goto(BASE + '/admin/login');
-        await p.evaluate(([t, u]) => { localStorage.setItem('adminToken', t); localStorage.setItem('adminUser', u); }, [S.token, JSON.stringify(S.admin ?? {})]);
+        await p.evaluate(([t, u]) => { (document.cookie = 'uf_s=' + encodeURIComponent(t) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u); }, [S.token, JSON.stringify(S.admin ?? {})]);
         await p.goto(BASE + '/admin/catalog', { waitUntil: 'networkidle' });
         await p.getByText(cat.name).first().waitFor({ timeout: 10_000 });
         const row = p.locator('button', { hasText: cat.name }).first();
@@ -68,7 +68,7 @@ async function main() {
 
         const h = await b.newPage({ viewport: { width: 1360, height: 900 } });
         await h.goto(BASE + '/admin/login');
-        await h.evaluate(([t, u]) => { localStorage.setItem('adminToken', t); localStorage.setItem('adminUser', u); }, [H.token, JSON.stringify(H.admin ?? {})]);
+        await h.evaluate(([t, u]) => { (document.cookie = 'uf_s=' + encodeURIComponent(t) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u); }, [H.token, JSON.stringify(H.admin ?? {})]);
         await h.goto(BASE + '/partner/field/enquiries', { waitUntil: 'networkidle' });
         await h.getByText(svc.name).first().waitFor({ timeout: 10_000 });
         check('Hub Enquiries: the partner sees it, Open, with a Take it button and no number yet', await h.getByRole('button', { name: 'Take it' }).isVisible() && !(await h.locator('body').innerText()).includes(cu.phone!));

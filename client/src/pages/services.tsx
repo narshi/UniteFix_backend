@@ -15,6 +15,7 @@ import BookingEndModal from "@/components/admin/booking-end-modal";
 import BookingDisputeModal, { DISPUTABLE_STATES, type DisputeMode } from "@/components/admin/booking-dispute-modal";
 import { TableEmptyState, TableErrorState } from "@/components/admin/table-states";
 import { useToast } from "@/hooks/use-toast";
+import { sessionHeaders } from "@/lib/web-session";
 import {
   useTableQuery, DataToolbar, DataPagination, SortableHeader,
   useRowSelection, BulkActionBar, SelectAllCheckbox, RowCheckbox,
@@ -43,9 +44,8 @@ export default function ServicesPage() {
   const downloadInvoicePdf = async (service: any) => {
     try {
       setDownloadingId(service.id);
-      const adminToken = localStorage.getItem("adminToken");
       const res = await fetch(`/api/admin/services/${service.id}/invoice`, {
-        headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : {},
+        headers: sessionHeaders(),
       });
       if (!res.ok) {
         let msg = "Could not generate the invoice for this booking.";

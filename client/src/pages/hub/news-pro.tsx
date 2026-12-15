@@ -21,6 +21,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
 import { useHubMe, hubCan } from "@/lib/hub";
 import { HubPage, Panel, Chip, Empty, Stat, Thead } from "@/components/hub/ui";
+import { sessionHeaders } from "@/lib/web-session";
 
 const muted = "text-[hsl(215,20%,62%)]";
 const accent = "text-[hsl(174,72%,60%)]";
@@ -40,7 +41,7 @@ async function send(method: string, path: string, fields: Record<string, string 
   const fd = new FormData();
   Object.entries(fields).forEach(([k, v]) => { if (v != null) fd.append(k, v); });
   if (file) fd.append("image", file);
-  const res = await fetch(path, { method, headers: { Authorization: `Bearer ${localStorage.getItem("adminToken") ?? ""}` }, body: fd });
+  const res = await fetch(path, { method, headers: sessionHeaders(), body: fd });
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error(body?.message ?? `Not saved (${res.status})`);
   return body;

@@ -14,6 +14,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useState, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { Checkbox } from "@/components/ui/checkbox";
+import { sessionHeaders } from "@/lib/web-session";
 import { Textarea } from "@/components/ui/textarea"; // Assuming Textarea exists
 import {
     AlertDialog,
@@ -104,12 +105,11 @@ export default function InventoryPage() {
 
     const handleExportSelected = async () => {
         try {
-            const token = localStorage.getItem("adminToken");
             const res = await fetch("/api/admin/inventory/export", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    "Authorization": token ? `Bearer ${token}` : ""
+                    ...sessionHeaders(),
                 },
                 body: JSON.stringify({ ids: selectedProducts })
             });
@@ -225,12 +225,9 @@ export default function InventoryPage() {
         mutationFn: async (file: File) => {
             const formData = new FormData();
             formData.append('file', file);
-            const token = localStorage.getItem("adminToken");
             const res = await fetch("/api/admin/inventory/import", {
                 method: "POST",
-                headers: {
-                    "Authorization": token ? `Bearer ${token}` : ""
-                },
+                headers: sessionHeaders(),
                 body: formData
             });
             if (!res.ok) throw new Error((await res.json()).message);
@@ -570,11 +567,8 @@ export default function InventoryPage() {
                             <p className="text-sm text-[hsl(215,20%,65%)]">Download the Excel template to key in your products.</p>
                             <Button variant="outline" className="bg-[rgba(255,255,255,0.03)] border-[rgba(255,255,255,0.1)] text-white hover:bg-[rgba(255,255,255,0.08)]" onClick={async () => {
                                 try {
-                                    const token = localStorage.getItem("adminToken");
                                     const res = await fetch("/api/admin/inventory/template", {
-                                        headers: {
-                                            "Authorization": token ? `Bearer ${token}` : ""
-                                        }
+                                        headers: sessionHeaders(),
                                     });
 
                                     if (!res.ok) throw new Error("Failed to download");

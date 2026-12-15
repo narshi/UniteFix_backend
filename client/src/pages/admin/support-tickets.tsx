@@ -16,6 +16,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { format } from "date-fns";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { sessionHeaders } from "@/lib/web-session";
 
 interface Ticket {
     id: number;
@@ -63,7 +64,7 @@ export default function SupportTicketsPage() {
         queryKey: [query.key],
         queryFn: async () => {
             const res = await fetch(query.key, {
-                headers: { Authorization: `Bearer ${localStorage.getItem("adminToken")}` }
+                headers: sessionHeaders()
             });
             if (!res.ok) throw new Error("Failed to fetch tickets");
             return res.json();
@@ -76,7 +77,7 @@ export default function SupportTicketsPage() {
     const fetchTicketDetails = async (id: number) => {
         try {
             const res = await fetch(`/api/admin/tickets/${id}`, {
-                headers: { 'Authorization': `Bearer ${localStorage.getItem('adminToken')}` }
+                headers: sessionHeaders()
             });
             if (!res.ok) throw new Error("Failed to fetch details");
             const data = await res.json();

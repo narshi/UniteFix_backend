@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { MapPin, User, Star, Navigation, Search, X, SlidersHorizontal } from "lucide-react";
 import { useLocation } from "wouter";
+import { sessionHeaders } from "@/lib/web-session";
 
 interface Partner {
   id: number;
@@ -42,9 +43,7 @@ export default function PartnerAssignmentModal({
   const { data: partnersData, isLoading } = useQuery({
     queryKey: ["/api/admin/servicemen/nearby", service?.locationLat, service?.locationLong],
     queryFn: async () => {
-      const adminToken = localStorage.getItem("adminToken");
-      const headers: Record<string, string> = {};
-      if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
+      const headers: Record<string, string> = sessionHeaders();
 
       if (service?.locationLat && service?.locationLong) {
         const response = await fetch(

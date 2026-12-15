@@ -33,7 +33,7 @@ async function main() {
             const errors: string[] = [];
             p.on('pageerror', e => errors.push(e.message));
             await p.goto(BASE + '/admin/login');
-            await p.evaluate(([t, u]) => { localStorage.setItem('adminToken', t); localStorage.setItem('adminUser', u); }, [token, JSON.stringify(login.admin ?? login.user ?? {})]);
+            await p.evaluate(([t, u]) => { (document.cookie = 'uf_s=' + encodeURIComponent(t) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u); }, [token, JSON.stringify(login.admin ?? login.user ?? {})]);
             await p.goto(BASE + '/admin/withdrawals', { waitUntil: 'networkidle' });
             const row = p.locator('tr', { hasText: 'QA Retry Expert' });
             await row.getByRole('button', { name: 'Retry payout' }).click();

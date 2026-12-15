@@ -143,7 +143,7 @@ async function main() {
         page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource|youtube|ytimg|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED/i.test(m.text())) errors.push(m.text().slice(0, 300)); });
         page.on('pageerror', e => errors.push(`pageerror: ${e.message.slice(0, 300)}`));
         await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-        await page.evaluate(([tk, u]) => { if (tk) { localStorage.setItem('adminToken', tk); localStorage.setItem('adminUser', u); } else { localStorage.clear(); } }, [token ?? '', JSON.stringify(user)]);
+        await page.evaluate(([tk, u]) => { if (tk) { (document.cookie = 'uf_s=' + encodeURIComponent(tk) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u); } else { localStorage.clear(); } }, [token ?? '', JSON.stringify(user)]);
         await page.goto(`${BASE}${path}`, { waitUntil: 'networkidle', timeout: 60_000 }).catch(e => errors.push(`nav: ${e.message.slice(0, 120)}`));
         await page.waitForTimeout(900);
         const text = (await page.locator('body').innerText().catch(() => '')).slice(0, 4000);

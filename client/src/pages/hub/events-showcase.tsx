@@ -17,6 +17,7 @@ import { apiRequest, apiErrorMessage } from "@/lib/queryClient";
 import { useHubMe, hubCan, inr } from "@/lib/hub";
 import { HubPage, Panel, Chip, Empty, HubSelect } from "@/components/hub/ui";
 import { ListingBanner } from "@/pages/hub/venue";
+import { sessionHeaders } from "@/lib/web-session";
 
 type Showcase = { profile: { tagline?: string | null; about?: string | null; coverPhoto?: string | null; instagram?: string | null }; pageUrl: string; counts: { photos: number; instagram: number; themes: number; venues: number; addons: number } };
 type GalleryItem = { id: number; kind: "photo" | "instagram"; url: string; embed: string | null; caption: string | null; themeId: number | null };
@@ -27,7 +28,7 @@ export async function uploadPhoto(path: string, file: File, extra: Record<string
   const fd = new FormData();
   fd.append("file", file);
   Object.entries(extra).forEach(([k, v]) => fd.append(k, v));
-  const res = await fetch(path, { method: "POST", headers: { Authorization: `Bearer ${localStorage.getItem("adminToken") ?? ""}` }, body: fd });
+  const res = await fetch(path, { method: "POST", headers: sessionHeaders(), body: fd });
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error(body?.message ?? `Upload failed (${res.status})`);
   return body;

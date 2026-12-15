@@ -133,6 +133,7 @@ import { calculateHaversineDistance as calculateDistance } from "./lib/geo";
 import { authenticateToken, authenticateAdmin as _authenticateAdmin, authenticatePartner, authenticateAny, requireSuperAdmin, requireCapability, requireCompleteProfile } from "./middleware/auth.middleware";
 import { adminCapabilityGuard } from "./middleware/capability-map";
 import { clientErrorFor, badValueKind } from "./lib/client-errors";
+import { readCookies, clearWebSession, SESSION_COOKIE } from "./lib/web-session";
 import { redactEmployee, capsOf } from "./lib/employee-privacy";
 import { supportWhatsAppLink } from "./lib/business-identity";
 /** True on Render. Guards the development-only payment bypass below. */
@@ -567,7 +568,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // 200: signing out must never fail from the person's side.
   app.post("/api/admin/auth/logout", async (req, res) => {
     try {
-      const h = req.headers.authorization;
+      // The website's sign-in cookie goes in any case; its session ends below.
+      const jarToken = readCookies(req)[SESSION_COOKIE];
+      clearWebSession(res);
+      const h = req.headers.authorization || (jarToken ? `Bearer ${jarToken}` : undefined);
       if (h?.startsWith("Bearer ")) {
         const d: any = jwt.verify(h.slice(7), JWT_SECRET);
         if (d?.kind === "admin" && Number.isInteger(d.sid)) {

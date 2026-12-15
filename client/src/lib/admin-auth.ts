@@ -11,6 +11,7 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
+import { sessionHeaders } from "@/lib/web-session";
 
 export interface AdminMe {
   id: number;
@@ -33,9 +34,8 @@ export interface AdminMe {
  * blob URL.
  */
 export async function downloadAdminFile(url: string, fallbackName: string): Promise<void> {
-  const token = localStorage.getItem("adminToken");
   const res = await fetch(url, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    headers: sessionHeaders(),
     credentials: "include",
   });
 

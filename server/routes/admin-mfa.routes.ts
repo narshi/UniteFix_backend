@@ -24,6 +24,7 @@ import { MfaService, isRequiredFor, withoutSecrets } from '../services/mfa.servi
 import { SessionService } from '../services/session.service';
 import { LoginGuard } from '../services/login-guard.service';
 import { clientIp } from '../lib/client-ip';
+import { isWebSignIn, setWebSession } from '../lib/web-session';
 
 const JWT_SECRET = () => process.env.JWT_SECRET as string;
 
@@ -34,6 +35,12 @@ export async function finishWebSignIn(req: Request, admin: any, opts: { mfa: boo
     const sid = await SessionService.start({ adminUserId: admin.id, role: admin.role }, 'web', req);
     if (opts.mfa) await MfaService.markSession(sid);
     const token = jwt.sign({ userId: admin.id, role: admin.role, kind: 'admin', ...(sid ? { sid } : {}) }, JWT_SECRET(), { expiresIn: '8h' });
+    // The website keeps its sign-in in an HttpOnly cookie, out of page scripts' reach
+    // (server/lib/web-session.ts); apps still get the token in the reply.
+    if (isWebSignIn(req) && req.res) {
+        setWebSession(req.res, token);
+        return { success: true, message: 'Admin login successful', admin: withoutSecrets(admin), passwordIsWeak: opts.weak };
+    }
     return { success: true, message: 'Admin login successful', admin: withoutSecrets(admin), token, passwordIsWeak: opts.weak };
 }
 

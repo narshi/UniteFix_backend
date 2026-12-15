@@ -68,7 +68,7 @@ async function main() {
         await p.waitForTimeout(400);
         // The fields are `required`: the browser's own "Please fill in this field" stops an empty form.
         const missing = await p.locator('#username').evaluate((el: HTMLInputElement) => el.validity.valueMissing);
-        check('empty sign-in: stopped by the form (field required), still on the sign-in page', missing && await onLogin(p) && !(await p.evaluate(() => localStorage.getItem('adminToken'))));
+        check('empty sign-in: stopped by the form (field required), still on the sign-in page', missing && await onLogin(p) && !(await p.evaluate(() => document.cookie.split(';').map(c => c.trim()).find(c => c.startsWith('uf_csrf='))?.slice(8) || null)));
         await p.fill('#username', sa.username); await p.fill('#password', 'wrong-password');
         await p.locator('button[type="submit"]').click();
         await p.waitForTimeout(1200);
@@ -77,7 +77,7 @@ async function main() {
         await p.fill('#username', `' OR 1=1--`); await p.fill('#password', `' OR '1'='1`);
         await p.locator('button[type="submit"]').click();
         await p.waitForTimeout(1200);
-        check('SQL-style input in the sign-in form: refused like any wrong password', await onLogin(p) && !(await p.evaluate(() => localStorage.getItem('adminToken'))));
+        check('SQL-style input in the sign-in form: refused like any wrong password', await onLogin(p) && !(await p.evaluate(() => document.cookie.split(';').map(c => c.trim()).find(c => c.startsWith('uf_csrf='))?.slice(8) || null)));
         await p.screenshot({ path: `${OUT}/signin-refused.png` });
         check('sign-in page: no page errors, no server errors', w.errors.length === 0 && w.server500.length === 0, [...w.errors, ...w.server500].join(' | '));
         await p.close();
@@ -91,7 +91,7 @@ async function main() {
         }
         p = await b.newPage(); w = watch(p);
         await p.goto(BASE + '/admin/login');
-        await p.evaluate(() => { localStorage.setItem('adminToken', 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic3VwZXJfYWRtaW4ifQ.forged'); localStorage.setItem('adminUser', JSON.stringify({ id: 1, username: 'x', role: 'super_admin' })); });
+        await p.evaluate(() => { (document.cookie = 'uf_s=' + encodeURIComponent('eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic3VwZXJfYWRtaW4ifQ.forged') + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', JSON.stringify({ id: 1, username: 'x', role: 'super_admin' })); });
         await p.goto(BASE + '/admin/withdrawals', { waitUntil: 'networkidle' });
         await p.waitForTimeout(800);
         check('a forged token in the browser: ends on sign-in, no staff data, not a blank or crashed page', await onLogin(p) && w.dataSeen.length === 0 && await notBlank(p) && w.errors.length === 0, `${p.url()} ${w.errors.join('|')}`);
@@ -101,7 +101,7 @@ async function main() {
         const login = await api('POST', '/api/admin/auth/login', { username: sa.username, password: sa.password });
         p = await b.newPage({ viewport: { width: 1360, height: 1000 } }); w = watch(p);
         await p.goto(BASE + '/admin/login');
-        await p.evaluate(([t, u]) => { localStorage.setItem('adminToken', t); localStorage.setItem('adminUser', u); }, [login.body.token, JSON.stringify(login.body.admin ?? login.body.user ?? {})]);
+        await p.evaluate(([t, u]) => { (document.cookie = 'uf_s=' + encodeURIComponent(t) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u); }, [login.body.token, JSON.stringify(login.body.admin ?? login.body.user ?? {})]);
         await p.goto(BASE + '/admin/withdrawals', { waitUntil: 'networkidle' });
         check('control: a real session opens Withdrawals', !(await onLogin(p)) && w.dataSeen.includes('/api/admin/withdrawals'), p.url());
 
@@ -128,7 +128,7 @@ async function main() {
         const ol = await api('POST', '/api/admin/auth/login', { username: op.username, password: opPw });
         p = await b.newPage({ viewport: { width: 1360, height: 1000 } }); w = watch(p);
         await p.goto(BASE + '/admin/login');
-        await p.evaluate(([t, u]) => { localStorage.setItem('adminToken', t); localStorage.setItem('adminUser', u); }, [ol.body.token, JSON.stringify(ol.body.admin ?? ol.body.user ?? {})]);
+        await p.evaluate(([t, u]) => { (document.cookie = 'uf_s=' + encodeURIComponent(t) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u); }, [ol.body.token, JSON.stringify(ol.body.admin ?? ol.body.user ?? {})]);
         for (const path of ['/admin/withdrawals', '/admin/admins', '/admin/audit-logs']) {
             await p.goto(BASE + path, { waitUntil: 'networkidle' });
             await p.waitForTimeout(500);

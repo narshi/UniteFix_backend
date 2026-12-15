@@ -32,7 +32,7 @@ async function main() {
         page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(m.text()); });
         page.on('pageerror', e => errors.push(e.message));
         await page.goto(`${BASE}/`);
-        await page.evaluate(([t, a]) => { localStorage.setItem('adminToken', t); localStorage.setItem('adminUser', a); }, [login.token, JSON.stringify({ id: sau.id, username: sau.username, role: 'super_admin' })]);
+        await page.evaluate(([t, a]) => { (document.cookie = 'uf_s=' + encodeURIComponent(t) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', a); }, [login.token, JSON.stringify({ id: sau.id, username: sau.username, role: 'super_admin' })]);
         await page.goto(`${BASE}/admin/account-deletions`, { waitUntil: 'networkidle' });
         await page.waitForTimeout(800);
         const text = await page.locator('body').innerText();

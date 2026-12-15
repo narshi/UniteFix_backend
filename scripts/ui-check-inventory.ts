@@ -51,7 +51,7 @@ async function main() {
     page.on('pageerror', e => errs.push(e.message.slice(0, 200)));
     page.on('console', m => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errs.push(m.text().slice(0, 200)); });
     await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-    await page.evaluate(([tk, u]) => { localStorage.setItem('adminToken', tk); localStorage.setItem('adminUser', u); }, [token, JSON.stringify({ id: sau.id, username: sau.username, role: 'super_admin' })]);
+    await page.evaluate(([tk, u]) => { (document.cookie = 'uf_s=' + encodeURIComponent(tk) + '; path=/', document.cookie = 'uf_csrf=uitest; path=/'); localStorage.setItem('adminUser', u); }, [token, JSON.stringify({ id: sau.id, username: sau.username, role: 'super_admin' })]);
     const dialogOpens = (p: Page) => p.getByRole('dialog').waitFor({ state: 'visible', timeout: 4000 }).then(() => true, () => false);
 
     for (const [tag, , outcome] of shapes) {
