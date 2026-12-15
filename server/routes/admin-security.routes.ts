@@ -4,6 +4,7 @@
  * Staff (under /api/admin, so the global authenticateAdmin + capability guard
  * already ran — 'accounts' area: view to look, manage to act):
  *   GET  /api/admin/security/rate-limits           super admin: what the limits are seeing
+ *   GET  /api/admin/security/pii-status            super admin: encrypted copies of ID and bank numbers (counts)
  *   GET  /api/admin/security/wallet-recon          super admin: wallets that disagree with their ledger (?partnerId=)
  *   POST /api/admin/admins/:id/unlock              end a login lock-out early
  *   GET  /api/admin/security/sessions              ?userId= | ?adminUserId= | ?phone=
@@ -51,6 +52,14 @@ export function registerAdminSecurityRoutes(app: Express) {
             const { reconcileWallets } = await import('../services/wallet-reconciliation.service');
             const pid = Number(req.query.partnerId);
             res.json({ success: true, data: await reconcileWallets(Number.isInteger(pid) && pid > 0 ? pid : undefined) });
+        } catch (e) { next(e); }
+    });
+
+    // Security 3.1: are the encrypted copies complete and correct? Counts only, never a value.
+    app.get('/api/admin/security/pii-status', authenticateAdmin, requireSuperAdmin, async (_req: Request, res: Response, next: NextFunction) => {
+        try {
+            const { PiiSeal } = await import('../services/pii-seal.service');
+            res.json({ success: true, data: await PiiSeal.verify() });
         } catch (e) { next(e); }
     });
 

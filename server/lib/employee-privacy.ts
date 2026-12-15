@@ -43,6 +43,8 @@ export function redactEmployee<T extends Record<string, any>>(row: T, caps?: Cap
     const out: Record<string, any> = { ...row };
     for (const f of NUMBER_FIELDS) {
         if (f in out) out[f] = maskLast4(out[f]);
+        // The encrypted copy and its lookup fingerprint (security 3.1) never leave the server.
+        delete out[`${f}Enc`]; delete out[`${f}Hash`];
     }
     const mayCheckDocuments = !!caps?.has('employees:manage');
     out.hasAadhaarDoc = !!row.aadhaarDocUrl;

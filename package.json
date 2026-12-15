@@ -89,6 +89,7 @@
     "smoke:client-ip": "tsx scripts/smoke-client-ip.ts",
     "smoke:admin-signin-limit": "tsx scripts/smoke-admin-signin-limit.ts",
     "smoke:web-session": "tsx scripts/smoke-web-session.ts",
+    "smoke:pii-seal": "tsx scripts/smoke-pii-seal.ts",
     "ui:web-session": "tsx scripts/ui-check-web-session.ts",
     "ui:db-console": "tsx scripts/ui-check-db-console.ts",
     "e2e:negative": "tsx scripts/e2e-negative.ts",

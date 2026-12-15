@@ -2069,6 +2069,54 @@ const BLOCKS: Array<[string, string]> = [
       CREATE INDEX IF NOT EXISTS partner_bank_change_requests_bp_idx ON partner_bank_change_requests(business_partner_id, id);
       CREATE UNIQUE INDEX IF NOT EXISTS partner_bank_change_requests_one_open ON partner_bank_change_requests(business_partner_id) WHERE status = 'pending';
     `],
+    // Security 3.1, stage 1: encrypted copies of identity and bank numbers.
+    // Additive only — the existing columns are untouched. <col>_enc holds the
+    // AES-256-GCM copy (server/lib/pii-box.ts; the key is never in the DB),
+    // <col>_hash the lookup fingerprint. Filled by PiiSeal only when switched
+    // on (PII_SEAL=1). The guard trigger keeps a copy from going stale: any
+    // write that changes the plain value without also writing its copy blanks
+    // the copy, and PiiSeal seals it again.
+    ['pii encrypted copies', `
+      ALTER TABLE employees ADD COLUMN IF NOT EXISTS aadhaar_number_enc TEXT;
+      ALTER TABLE employees ADD COLUMN IF NOT EXISTS aadhaar_number_hash TEXT;
+      ALTER TABLE employees ADD COLUMN IF NOT EXISTS pan_number_enc TEXT;
+      ALTER TABLE employees ADD COLUMN IF NOT EXISTS pan_number_hash TEXT;
+      ALTER TABLE employees ADD COLUMN IF NOT EXISTS bank_account_number_enc TEXT;
+      ALTER TABLE employees ADD COLUMN IF NOT EXISTS bank_account_number_hash TEXT;
+      ALTER TABLE business_partners ADD COLUMN IF NOT EXISTS pan_enc TEXT;
+      ALTER TABLE business_partners ADD COLUMN IF NOT EXISTS pan_hash TEXT;
+      ALTER TABLE business_partners ADD COLUMN IF NOT EXISTS bank_account_number_enc TEXT;
+      ALTER TABLE business_partners ADD COLUMN IF NOT EXISTS bank_account_number_hash TEXT;
+      ALTER TABLE partner_bank_change_requests ADD COLUMN IF NOT EXISTS account_number_enc TEXT;
+      ALTER TABLE partner_bank_change_requests ADD COLUMN IF NOT EXISTS account_number_hash TEXT;
+
+      CREATE OR REPLACE FUNCTION pii_copy_guard() RETURNS trigger AS $$
+      DECLARE
+        n jsonb := to_jsonb(NEW);
+        o jsonb := to_jsonb(OLD);
+        col text;
+      BEGIN
+        FOREACH col IN ARRAY TG_ARGV LOOP
+          IF (n -> col) IS DISTINCT FROM (o -> col)
+             AND (n -> (col || '_enc')) IS NOT DISTINCT FROM (o -> (col || '_enc')) THEN
+            n := n || jsonb_build_object(col || '_enc', NULL, col || '_hash', NULL);
+          END IF;
+        END LOOP;
+        NEW := jsonb_populate_record(NEW, n);
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+
+      DROP TRIGGER IF EXISTS employees_pii_copy_guard ON employees;
+      CREATE TRIGGER employees_pii_copy_guard BEFORE UPDATE ON employees
+        FOR EACH ROW EXECUTE FUNCTION pii_copy_guard('aadhaar_number', 'pan_number', 'bank_account_number');
+      DROP TRIGGER IF EXISTS business_partners_pii_copy_guard ON business_partners;
+      CREATE TRIGGER business_partners_pii_copy_guard BEFORE UPDATE ON business_partners
+        FOR EACH ROW EXECUTE FUNCTION pii_copy_guard('pan', 'bank_account_number');
+      DROP TRIGGER IF EXISTS partner_bank_change_requests_pii_copy_guard ON partner_bank_change_requests;
+      CREATE TRIGGER partner_bank_change_requests_pii_copy_guard BEFORE UPDATE ON partner_bank_change_requests
+        FOR EACH ROW EXECUTE FUNCTION pii_copy_guard('account_number');
+    `],
 ];
 
 export async function runHubMigrations(client: PoolClient): Promise<void> {

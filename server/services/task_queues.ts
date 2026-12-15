@@ -747,6 +747,14 @@ async function expireAbandonedFtthRecharges(): Promise<void> {
 export function startBackgroundJobs(): void {
     logger.info('[CRON] Starting background job scheduler');
 
+    // Security 3.1: encrypted copies of identity and bank numbers. Does nothing
+    // unless PII_SEAL=1 and PII_ENCRYPTION_KEY are set (the approved data step).
+    if (process.env.PII_SEAL === '1') {
+        const seal = () => { import('./pii-seal.service').then(m => m.PiiSeal.run()).then(r => { if (r.skipped) logger.warn('[PII] sealing skipped', { reason: r.skipped }); }).catch(e => logger.error('[JOBS] PII sealing failed', { error: e?.message })); };
+        intervals.push(setTimeout(seal, 60_000));   // first run a minute after start (clearInterval clears it too)
+        intervals.push(setInterval(seal, 10 * 60_000));
+    }
+
     // Cashfree payments whose webhook never arrived (open links and pay-link orders, every 10 minutes).
     intervals.push(setInterval(() => { import('./cashfree-pg-webhook.service').then(m => m.CashfreePgWebhook.sweep()).catch(e => logger.error('[JOBS] Cashfree sweep failed', { error: e?.message })); }, 10 * 60_000));
 
