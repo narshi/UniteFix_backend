@@ -18,6 +18,7 @@ import { bootServer, client, check, summary, makeSuperAdmin, db } from './lib/hu
 import { users, employees, serviceRequests, paymentTransactions, partnerWallets, walletTransactionsV2 } from '../shared/schema';
 import { PaymentService } from '../server/services/payment.service';
 import { storage } from '../server/storage';
+import { reconcileWallets } from '../server/services/wallet-reconciliation.service';
 
 const stamp = Date.now().toString(36);
 const userIds: number[] = [], adminIds: number[] = [];
@@ -71,6 +72,8 @@ async function main() {
         const wallet = async (empId: number) => { const [w] = await db.select().from(partnerWallets).where(eq(partnerWallets.partnerId, empId)); return { avail: Number(w.balanceAvailable), hold: Number(w.balanceHold) }; };
         const bookingStatus = async (id: number) => (await db.select({ s: serviceRequests.status }).from(serviceRequests).where(eq(serviceRequests.id, id)))[0].s;
         const settle = (id: number, body: any) => api.post(`/api/admin/bookings/${id}/resolve-dispute`, { remarks: 'QA investigation', ...body }, S);
+        // The 6-hourly wallet check must agree with every dispute path (held money included).
+        const holdIssues = async (empId: number) => ((await reconcileWallets(empId)).reports[0]?.issues ?? []).filter(i => i.code === 'HOLD_MISMATCH' || i.code === 'NEGATIVE_BALANCE').map(i => `${i.code} ${i.diff ?? ''}`);
         const holdOf = async (empId: number, bookingId: number) => (await db.select().from(walletTransactionsV2).where(and(eq(walletTransactionsV2.partnerId, empId), eq(walletTransactionsV2.serviceRequestId, bookingId), eq(walletTransactionsV2.transactionType, 'hold_credit'))))[0];
         const hold = (empId: number, bookingId: number, rupees: number) => storage.creditWalletOnHold(empId, bookingId, rupees, new Date(Date.now() + 7 * 86_400_000));
 
@@ -85,6 +88,7 @@ async function main() {
         check('customer right: the expert\'s ₹700 held earning is taken back, nothing released', w1.hold === 0 && w1.avail === 0 && (await holdOf(e1.id, b1.id)).isReleased === true, JSON.stringify(w1));
         const claw1 = await db.select().from(walletTransactionsV2).where(and(eq(walletTransactionsV2.serviceRequestId, b1.id), eq(walletTransactionsV2.transactionType, 'dispute_takeback')));
         check('customer right: the take-back is in the ledger as ₹700', claw1.length === 1 && Number(claw1[0].amount) === -700, JSON.stringify(claw1.map(x => x.amount)));
+        check('customer right: the wallet check is clean after it', (await holdIssues(e1.id)).length === 0, JSON.stringify(await holdIssues(e1.id)));
         check('customer right: the booking is completed and the decision is in the audit trail', (await bookingStatus(b1.id)) === 'completed');
 
         // ══ shared fault ══
@@ -95,6 +99,7 @@ async function main() {
         const w2 = await wallet(e2.id);
         check('shared fault: ₹400 refunded to the customer', r2.status === 200 && refunds.reduce((a, r) => a + r.paise, 0) === 40000, `${r2.status} ${r2.body?.message ?? ''}`);
         check('shared fault: the expert loses ₹400 and keeps ₹300', w2.avail === 300 && w2.hold === 0, JSON.stringify(w2));
+        check('shared fault: the wallet check is clean after it', (await holdIssues(e2.id)).length === 0, JSON.stringify(await holdIssues(e2.id)));
 
         // ══ expert right ══
         const e3 = await mkExpert(); const b3 = await mkDisputed(e3.id, 1000);
@@ -104,6 +109,7 @@ async function main() {
         const w3 = await wallet(e3.id);
         check('expert right: no refund is sent', r3.status === 200 && refunds.length === 0, `${r3.status}`);
         check('expert right: the ₹700 is released to the expert in full', w3.avail === 700 && w3.hold === 0, JSON.stringify(w3));
+        check('expert right: the wallet check is clean after it', (await holdIssues(e3.id)).length === 0, JSON.stringify(await holdIssues(e3.id)));
 
         // ══ errors: nothing moves ══
         const e4 = await mkExpert(); const b4 = await mkDisputed(e4.id, 1000);
@@ -130,6 +136,7 @@ async function main() {
         const open5 = await api.post(`/api/admin/bookings/${b5.id}/override`, { newState: 'disputed', reason: 'Dispute: QA complaint' }, S);
         const w5a = await wallet(e5.id);
         check('opening the dispute puts the released ₹700 back on hold', open5.status === 200 && open5.body?.data?.earningHeld?.moved === 700 && w5a.hold === 700 && w5a.avail === 0, JSON.stringify({ s: open5.status, eh: open5.body?.data?.earningHeld, w5a }));
+        check('…and the wallet check counts the re-held ₹700 as held (no HOLD_MISMATCH)', (await holdIssues(e5.id)).length === 0, JSON.stringify(await holdIssues(e5.id)));
         const open5again = await api.post(`/api/admin/bookings/${b5.id}/override`, { newState: 'disputed', reason: 'Dispute: QA again' }, S);
         check('opening it a second time moves nothing more', open5again.body?.data?.earningHeld?.moved === 0 && (await wallet(e5.id)).hold === 700, JSON.stringify(open5again.body?.data?.earningHeld));
         refunds.length = 0;
@@ -138,6 +145,8 @@ async function main() {
         check('the customer right after the re-hold: ₹1,000 refunded', r5.status === 200 && refunds.reduce((a, r) => a + r.paise, 0) === 100000, `${r5.status}`);
         check('…and the re-held ₹700 is taken back from the expert', w5.hold === 0 && w5.avail === 0, JSON.stringify(w5));
 
+        check('…and after settling, the wallet check is clean', (await holdIssues(e5.id)).length === 0, JSON.stringify(await holdIssues(e5.id)));
+
         // ══ the expert withdrew part of it before the dispute: the rest cannot be put back ══
         const e9 = await mkExpert(); const b9 = await mkDisputed(e9.id, 1000, 'completed');
         await hold(e9.id, b9.id, 700);
@@ -145,10 +154,12 @@ async function main() {
         await db.update(partnerWallets).set({ balanceAvailable: '200.00' } as any).where(eq(partnerWallets.partnerId, e9.id));   // ₹500 withdrawn
         const open9 = await api.post(`/api/admin/bookings/${b9.id}/override`, { newState: 'disputed', reason: 'Dispute: QA partial' }, S);
         check('a partial withdrawal: ₹200 is put back on hold and ₹500 is reported as short', open9.body?.data?.earningHeld?.moved === 200 && open9.body?.data?.earningHeld?.shortfall === 500, JSON.stringify(open9.body?.data?.earningHeld));
+        check('…the wallet check counts the re-held ₹200 as held', (await holdIssues(e9.id)).length === 0, JSON.stringify(await holdIssues(e9.id)));
         refunds.length = 0;
         const r9 = await settle(b9.id, { resolution: 'customer_right' });
         const w9 = await wallet(e9.id);
         check('…settled: the ₹200 is taken back and the ₹500 withdrawn is reported for a person to settle', r9.status === 200 && w9.hold === 0 && w9.avail === 0 && (r9.body?.data?.actionsTaken ?? []).some((a: string) => /₹500 of the expert's earning was already withdrawn/.test(a)), JSON.stringify({ w9, actions: r9.body?.data?.actionsTaken }));
+        check('…and the wallet check is clean after it', (await holdIssues(e9.id)).length === 0, JSON.stringify(await holdIssues(e9.id)));
 
         // ══ legacy names still work, as the three outcomes ══
         const e6 = await mkExpert(); const b6 = await mkDisputed(e6.id, 500);

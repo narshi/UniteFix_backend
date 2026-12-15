@@ -108,6 +108,21 @@ async function main() {
         const r7 = await reconcileWallets(p7);
         check('…but an old unrecorded release after the last entry explains it (info only)', JSON.stringify(codes(r7)) === '["UNRECORDED_RELEASE"]', JSON.stringify(r7.reports[0]?.issues));
 
+        // ── 3b. held money from a dispute ──
+        // Opened: ₹243.30 of released earning back on hold (dispute_hold), not settled yet.
+        const p8 = await partner(`QA Recon Eight ${stamp}`, '243.30', '0.00');
+        await row(p8, 'a', 'adjustment', '243.30', ['0.00', '243.30'], ['0.00', '0.00'], ago(50));
+        await row(p8, 'b', 'dispute_hold', '243.30', ['243.30', '0.00'], ['0.00', '243.30'], ago(40));
+        const r8 = await reconcileWallets(p8);
+        check('money on hold for an open dispute is expected, not a HOLD_MISMATCH', r8.reports.length === 0, JSON.stringify(r8.reports[0]?.issues));
+        // Open dispute plus something extra: the extra is still caught.
+        const p10 = await partner(`QA Recon Ten ${stamp}`, '252.30', '0.00');
+        await row(p10, 'a', 'adjustment', '243.30', ['0.00', '243.30'], ['0.00', '0.00'], ago(50));
+        await row(p10, 'b', 'dispute_hold', '243.30', ['243.30', '0.00'], ['0.00', '243.30'], ago(40));
+        const r10 = await reconcileWallets(p10);
+        const hm10 = r10.reports[0]?.issues.find(i => i.code === 'HOLD_MISMATCH');
+        check('…and ₹9 held beyond an open dispute is still flagged', hm10?.diff === '+₹9.00' && /open dispute holds \(₹243\.30\)/.test(hm10?.detail ?? ''), JSON.stringify(r10.reports[0]?.issues));
+
         // ── 4. the admin view ──
         const sa = await makeSuperAdmin(stamp); adminId = sa.id;
         const S = await api.login(sa.username, sa.password);

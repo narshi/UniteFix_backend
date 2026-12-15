@@ -107,7 +107,7 @@ export async function reconcileWallets(partnerId?: number): Promise<Reconciliati
         const held = money(w.balance_hold);
 
         const v2 = rows(await db.execute(sql`
-            SELECT id, transaction_type, amount, is_released, release_date, created_at, parent_transaction_id,
+            SELECT id, transaction_type, amount, is_released, release_date, created_at, parent_transaction_id, service_request_id,
                    balance_available_before, balance_available_after,
                    balance_hold_before, balance_hold_after
               FROM wallet_transactions_v2
@@ -120,17 +120,27 @@ export async function reconcileWallets(partnerId?: number): Promise<Reconciliati
         `))[0]?.n ?? 0);
 
         // ── 1. Holds. The one figure that IS unambiguous: only v2 writes holds,
-        //       so the sum of unreleased hold_credit must equal balance_hold.
-        const expectedHold = r2(v2
+        //       so balance_hold must equal the unreleased hold_credit entries
+        //       plus earnings put back on hold by a dispute that is still open
+        //       (dispute_hold with no dispute_release for the same booking yet:
+        //       the settlement releases exactly that, see dispute-outcome.service).
+        const settled = new Set(v2.filter(t => t.transaction_type === 'dispute_release' && t.service_request_id != null)
+            .map(t => Number(t.service_request_id)));
+        const unreleasedHolds = r2(v2
             .filter(t => t.transaction_type === 'hold_credit' && t.is_released === false)
             .reduce((s, t) => s + money(t.amount), 0));
+        const openDisputeHolds = r2(v2
+            .filter(t => t.transaction_type === 'dispute_hold' && !settled.has(Number(t.service_request_id)))
+            .reduce((s, t) => s + money(t.amount), 0));
+        const expectedHold = r2(unreleasedHolds + openDisputeHolds);
 
         if (Math.abs(expectedHold - held) >= 0.01) {
             const diff = r2(held - expectedHold);
             totalHoldDrift += Math.abs(diff);
             issues.push({
                 code: 'HOLD_MISMATCH', severity: 'critical',
-                detail: 'Held balance does not match the sum of unreleased hold entries.',
+                detail: `Held balance does not match unreleased hold entries (₹${unreleasedHolds.toFixed(2)})`
+                    + `${openDisputeHolds ? ` plus open dispute holds (₹${openDisputeHolds.toFixed(2)})` : ''}.`,
                 expected: `₹${expectedHold.toFixed(2)}`,
                 actual: `₹${held.toFixed(2)}`,
                 diff: `${diff > 0 ? '+' : ''}₹${diff.toFixed(2)}`,
