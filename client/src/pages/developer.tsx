@@ -11,7 +11,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Database, Table2, Play, KeyRound, Search, AlertTriangle, Loader2 } from "lucide-react";
+import { Database, Table2, Play, KeyRound, Search, AlertTriangle, Loader2, Copy, X, WrapText } from "lucide-react";
 import { fetchWithStepUp } from "@/lib/two-step";
 
 interface Column {
@@ -67,7 +67,18 @@ export default function DeveloperPage() {
   // only while the dialog is open; cleared when it closes or the write runs.
   const [confirmPassword, setConfirmPassword] = useState("");
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  // Result viewing: a long value opens in full below the table; "wrap" shows
+  // every value in full in the table itself.
+  const [openCell, setOpenCell] = useState<{ row: number; field: string } | null>(null);
+  const [wrapCells, setWrapCells] = useState(false);
   const closeConfirm = () => { setConfirmOp(null); setConfirmPassword(""); setConfirmError(null); };
+
+  const copy = async (text: string, what: string) => {
+    const ok = await copyText(text);
+    toast(ok
+      ? { title: "Copied", description: what }
+      : { title: "Could not copy", description: "Your browser blocked the clipboard. Select the text and press Ctrl+C.", variant: "destructive" });
+  };
 
   const runQuery = async (confirm = false, password = "") => {
     if (!sqlText.trim()) return;
@@ -108,6 +119,7 @@ export default function DeveloperPage() {
       }
 
       setResult(body.data as QueryResult);
+      setOpenCell(null);
       toast({
         title: body.data.readOnly ? "Query complete" : "Statement executed",
         description: `${body.data.rowCount} row(s) · ${body.data.durationMs}ms`,
@@ -260,26 +272,74 @@ export default function DeveloperPage() {
               )}
 
               {result && result.rows.length > 0 && (
-                <div className="overflow-x-auto border border-[rgba(255,255,255,0.08)] rounded-lg max-h-[520px]">
-                  <table className="w-full text-sm">
-                    <thead className="sticky top-0">
-                      <tr className="text-left text-[hsl(215,20%,60%)] text-xs uppercase tracking-wider bg-[hsl(222,20%,12%)]">
-                        {result.fields.map((f) => <th key={f} className="p-2 px-3 whitespace-nowrap">{f}</th>)}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {result.rows.map((row, i) => (
-                        <tr key={i} className="border-t border-[rgba(255,255,255,0.04)] hover:bg-[rgba(255,255,255,0.02)]">
-                          {result.fields.map((f) => (
-                            <td key={f} className="p-2 px-3 font-mono text-xs text-[hsl(210,20%,85%)] max-w-[320px] truncate">
-                              {formatCell(row[f])}
-                            </td>
-                          ))}
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button variant="outline" size="sm" onClick={() => copy(resultAsJson(result), `${result.rows.length} row(s) as JSON`)} data-testid="db-copy-json">
+                      <Copy className="w-3.5 h-3.5 mr-1.5" /> Copy as JSON
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => copy(resultAsCsv(result), `${result.rows.length} row(s) as CSV (pastes into Excel or Sheets)`)} data-testid="db-copy-csv">
+                      <Copy className="w-3.5 h-3.5 mr-1.5" /> Copy as CSV
+                    </Button>
+                    <Button variant={wrapCells ? "secondary" : "outline"} size="sm" onClick={() => setWrapCells(w => !w)} aria-pressed={wrapCells} data-testid="db-wrap">
+                      <WrapText className="w-3.5 h-3.5 mr-1.5" /> {wrapCells ? "Wrapping long values" : "Wrap long values"}
+                    </Button>
+                    <span className="text-xs text-[hsl(215,20%,55%)]">Click a value to see it in full.</span>
+                  </div>
+                  <div className="overflow-auto border border-[rgba(255,255,255,0.08)] rounded-lg max-h-[520px]">
+                    <table className="w-full text-sm">
+                      <thead className="sticky top-0">
+                        <tr className="text-left text-[hsl(215,20%,60%)] text-xs uppercase tracking-wider bg-[hsl(222,20%,12%)]">
+                          {result.fields.map((f) => <th key={f} className="p-2 px-3 whitespace-nowrap">{f}</th>)}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody>
+                        {result.rows.map((row, i) => (
+                          <tr key={i} className="border-t border-[rgba(255,255,255,0.04)] hover:bg-[rgba(255,255,255,0.02)] align-top">
+                            {result.fields.map((f) => {
+                              const open = openCell?.row === i && openCell.field === f;
+                              return (
+                                <td
+                                  key={f}
+                                  onClick={() => setOpenCell(open ? null : { row: i, field: f })}
+                                  title="Click to see the full value"
+                                  className={`p-2 px-3 font-mono text-xs text-[hsl(210,20%,85%)] cursor-pointer hover:bg-[rgba(255,255,255,0.05)] ${open ? "bg-[hsla(217,91%,60%,0.15)]" : ""}`}
+                                  data-testid="db-cell"
+                                >
+                                  {/* The width limit sits on this inner block: a table
+                                      cell ignores max-width and stretches to its content. */}
+                                  <div className={wrapCells ? "whitespace-pre-wrap break-all min-w-[160px] max-w-[640px]" : "max-w-[320px] truncate"}>
+                                    {formatCell(row[f])}
+                                  </div>
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {openCell && result.rows[openCell.row] && (() => {
+                    const full = formatFull(result.rows[openCell.row][openCell.field]);
+                    return (
+                      <div className="border border-[rgba(255,255,255,0.08)] rounded-lg" data-testid="db-cell-full">
+                        <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[rgba(255,255,255,0.06)]">
+                          <span className="text-xs text-[hsl(215,20%,65%)]">
+                            Row {openCell.row + 1} · <span className="font-mono text-white">{openCell.field}</span> · {full.length.toLocaleString()} characters
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <Button variant="outline" size="sm" onClick={() => copy(full, `${openCell.field} (row ${openCell.row + 1})`)} data-testid="db-copy-cell">
+                              <Copy className="w-3.5 h-3.5 mr-1.5" /> Copy
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => setOpenCell(null)} aria-label="Close">
+                              <X className="w-4 h-4" />
+                            </Button>
+                          </div>
+                        </div>
+                        <pre className="p-3 text-xs font-mono text-[hsl(210,20%,85%)] whitespace-pre-wrap break-all max-h-[480px] overflow-auto select-text">{full}</pre>
+                      </div>
+                    );
+                  })()}
+                </>
               )}
               {result && result.rows.length === 0 && !queryError && (
                 <p className="text-sm text-[hsl(215,20%,60%)]">
@@ -341,4 +401,48 @@ function formatCell(value: any): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
+}
+
+/** The whole value, readable: JSON (also JSON held in text) laid out with indentation. */
+function formatFull(value: any): string {
+  if (value === null || value === undefined) return "NULL";
+  if (typeof value === "object") return JSON.stringify(value, null, 2);
+  const s = String(value);
+  const t = s.trim();
+  if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) {
+    try { return JSON.stringify(JSON.parse(t), null, 2); } catch { /* not JSON: as it is */ }
+  }
+  return s;
+}
+
+function resultAsJson(r: QueryResult): string {
+  return JSON.stringify(r.rows.map(row => Object.fromEntries(r.fields.map(f => [f, row[f] ?? null]))), null, 2);
+}
+
+/** CSV with a header row; every value quoted, so commas, quotes and line breaks survive. */
+function resultAsCsv(r: QueryResult): string {
+  const q = (v: any) => {
+    const s = v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+    return `"${s.replace(/"/g, '""')}"`;
+  };
+  return [r.fields.map(q).join(","), ...r.rows.map(row => r.fields.map(f => q(row[f])).join(","))].join("\r\n");
+}
+
+/** Clipboard API where allowed; otherwise the older select-and-copy, which works without HTTPS too. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
+  } catch { /* fall back below */ }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch { return false; }
 }
