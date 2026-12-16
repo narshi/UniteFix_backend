@@ -27,6 +27,7 @@ import {
     parseListParams, buildOrderBy, dateRangeConditions, combine, paginationMeta,
 } from "../lib/list-query";
 import logger from "../lib/logger";
+import { logPhone } from "../lib/log-mask";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -149,7 +150,7 @@ export function registerManualBillRoutes(app: Express) {
                         isActive: true,
                     } as any);
                     customerId = created.id;
-                    logger.info(`[MANUAL_BILL] Created walk-in customer ${name} (${phone}) as users.id=${created.id}`);
+                    logger.info(`[MANUAL_BILL] Created walk-in customer ${logPhone(phone)} as users.id=${created.id}`);
                 }
             }
 

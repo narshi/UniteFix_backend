@@ -24,6 +24,7 @@ import { db } from "../db";
 import { eq, and, inArray, isNull } from "drizzle-orm";
 import { deviceTokens, users, employees } from "@shared/schema";
 import logger from "../lib/logger";
+import { logPhone } from "../lib/log-mask";
 import { admin, isMessagingReady } from "../lib/firebase";
 
 /** FCM caps a multicast at 500 tokens per request. */
@@ -623,13 +624,13 @@ export class NotificationService {
                 });
 
                 if (response.ok) {
-                    logger.info(`[SMS MSG91] Sent to ${phone}`);
+                    logger.info(`[SMS MSG91] Sent to ${logPhone(phone)}`);
                 } else {
                     const errorBody = await response.text();
-                    logger.error(`[SMS MSG91] Failed`, { phone, status: response.status, body: errorBody });
+                    logger.error(`[SMS MSG91] Failed`, { phone: logPhone(phone), status: response.status, body: errorBody });
                 }
             } catch (error: any) {
-                logger.error("[SMS MSG91] Error", { error: error.message, phone });
+                logger.error("[SMS MSG91] Error", { error: error.message, phone: logPhone(phone) });
             }
         } else if (process.env.TWILIO_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_PHONE) {
             try {
@@ -652,13 +653,13 @@ export class NotificationService {
                 );
 
                 if (response.ok) {
-                    logger.info(`[SMS TWILIO] Sent to ${phone}`);
+                    logger.info(`[SMS TWILIO] Sent to ${logPhone(phone)}`);
                 } else {
                     const errorBody = await response.text();
-                    logger.error(`[SMS TWILIO] Failed`, { phone, status: response.status, body: errorBody });
+                    logger.error(`[SMS TWILIO] Failed`, { phone: logPhone(phone), status: response.status, body: errorBody });
                 }
             } catch (error: any) {
-                logger.error("[SMS TWILIO] Error", { error: error.message, phone });
+                logger.error("[SMS TWILIO] Error", { error: error.message, phone: logPhone(phone) });
             }
         } else {
             logger.info(`[SMS MOCK] To: ${phone}, Body: ${body}`);

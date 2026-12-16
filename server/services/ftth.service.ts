@@ -32,6 +32,7 @@ import { daysLeftIst, daysPlanEnd, isDaysPlan, type PlanDuration } from "@shared
 import { configService } from "./config.service";
 import { PaymentTrackingService } from "./payment-tracking.service";
 import logger from "../lib/logger";
+import { logPhone } from "../lib/log-mask";
 
 /** Paise → rupees, for display only. */
 export const paiseToRupees = (paise: number) => Math.round(paise) / 100;
@@ -793,7 +794,7 @@ export class FtthService {
             }
             return result.length;
         } catch (err: any) {
-            logger.warn('[FTTH] Auto-linking skipped or failed', { userId, phone: cleanPhone, error: err?.message });
+            logger.warn('[FTTH] Auto-linking skipped or failed', { userId, phone: logPhone(cleanPhone), error: err?.message });
             return 0;
         }
     }

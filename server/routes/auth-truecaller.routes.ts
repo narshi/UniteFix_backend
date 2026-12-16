@@ -19,6 +19,7 @@ import { admin } from '../lib/firebase';
 import { TokenService } from '../services/token.service';
 import { NotificationService } from '../services/notification.service';
 import logger from '../lib/logger';
+import { logPhone } from '../lib/log-mask';
 import { getPendingOnboardingSteps } from '../lib/onboarding';
 import crypto from 'crypto';
 import { db } from '../db';
@@ -340,7 +341,7 @@ router.post('/truecaller/verify', async (req: Request, res: Response, next: Next
     // Step 3: Validate the phone number
     const phone = normalizeIndianPhone(profile.phone_number);
     if (!phone || !/^\+91[6-9]\d{9}$/.test(phone)) {
-      logger.warn('[TC_AUTH] Invalid phone from Truecaller', { phone: profile.phone_number });
+      logger.warn('[TC_AUTH] Invalid phone from Truecaller', { phone: logPhone(profile.phone_number) });
       return res.status(400).json({ success: false, message: 'Invalid phone number received from Truecaller' });
     }
 
@@ -348,7 +349,7 @@ router.post('/truecaller/verify', async (req: Request, res: Response, next: Next
     const fullName = [profile.given_name, profile.family_name].filter(Boolean).join(' ') || 'User';
     const email = profile.email || null;
 
-    logger.info('[TC_AUTH] Profile received', { phone, truecallerId, name: fullName });
+    logger.info('[TC_AUTH] Profile received', { phone: logPhone(phone) });
 
     // Step 4: Find or create user
     let user = await storage.getUserByPhone(phone);
@@ -356,7 +357,7 @@ router.post('/truecaller/verify', async (req: Request, res: Response, next: Next
 
     // Explicit login must not create an account behind the user's back.
     if (!user && mode === 'login') {
-      logger.info(`[TC_AUTH] Login attempted for unregistered phone ${phone}`);
+      logger.info(`[TC_AUTH] Login attempted for unregistered phone ${logPhone(phone)}`);
       return res.status(404).json({
         success: false,
         code: 'ACCOUNT_NOT_FOUND',
@@ -394,13 +395,13 @@ router.post('/truecaller/verify', async (req: Request, res: Response, next: Next
           isOnline: false,
         });
         await recordEmployeeCreated(newExpert.id, 'app_signup', { method: 'Truecaller' });
-        logger.info(`[TC_AUTH] New employee created: ${phone} (ID: ${user.id})`);
+        logger.info(`[TC_AUTH] New employee created: ${logPhone(phone)} (ID: ${user.id})`);
       } else {
         await storage.createCustomer({
           userId: user.id,
           fullName,
         });
-        logger.info(`[TC_AUTH] New customer created: ${phone} (ID: ${user.id})`);
+        logger.info(`[TC_AUTH] New customer created: ${logPhone(phone)} (ID: ${user.id})`);
       }
     } else {
       // Truecaller has just proved this number: an account that never had
@@ -416,7 +417,7 @@ router.post('/truecaller/verify', async (req: Request, res: Response, next: Next
       }
       // A signup on a previously-deleted account is a fresh start, not a login.
       user = await reactivateDeletedAccountOnSignup(user, mode);
-      logger.info(`[TC_AUTH] Existing user login: ${phone} (ID: ${user.id})`);
+      logger.info(`[TC_AUTH] Existing user login: ${logPhone(phone)} (ID: ${user.id})`);
     }
 
     // Step 5: Generate token pair
