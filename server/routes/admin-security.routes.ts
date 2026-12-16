@@ -55,6 +55,34 @@ export function registerAdminSecurityRoutes(app: Express) {
         } catch (e) { next(e); }
     });
 
+    // Read-only: one partner's wallet and every row of both ledgers, oldest
+    // first, to explain what wallet-recon flags. Names only: no phone, bank
+    // details or metadata. ?partnerId= required.
+    app.get('/api/admin/security/wallet-ledger', authenticateAdmin, requireSuperAdmin, async (req: Request, res: Response, next: NextFunction) => {
+        try {
+            const pid = Number(req.query.partnerId);
+            if (!Number.isInteger(pid) || pid <= 0) return res.status(400).json({ success: false, message: 'partnerId required' });
+            const { db } = await import('../db');
+            const { sql } = await import('drizzle-orm');
+            const rows = (r: any) => r?.rows ?? r;
+            const [wallet] = rows(await db.execute(sql`
+                SELECT w.partner_id, e.full_name, w.balance_available, w.balance_hold, w.total_earned, w.updated_at
+                  FROM partner_wallets w LEFT JOIN employees e ON e.id = w.partner_id
+                 WHERE w.partner_id = ${pid}`));
+            if (!wallet) return res.status(404).json({ success: false, message: 'No wallet for this partner' });
+            const v2 = rows(await db.execute(sql`
+                SELECT id, transaction_type AS type, amount, service_request_id AS sr,
+                       balance_available_before AS avail_before, balance_available_after AS avail_after,
+                       balance_hold_before AS hold_before, balance_hold_after AS hold_after,
+                       release_date, is_released, released_at, parent_transaction_id AS parent, description, created_at
+                  FROM wallet_transactions_v2 WHERE partner_id = ${pid} ORDER BY id`));
+            const v1 = rows(await db.execute(sql`
+                SELECT id, type, amount, service_request_id AS sr, balance_before, balance_after, description, created_at
+                  FROM wallet_transactions WHERE provider_id = ${pid} ORDER BY id`));
+            res.json({ success: true, data: { wallet, v2, v1 } });
+        } catch (e) { next(e); }
+    });
+
     // Security 3.1: are the encrypted copies complete and correct? Counts only, never a value.
     app.get('/api/admin/security/pii-status', authenticateAdmin, requireSuperAdmin, async (_req: Request, res: Response, next: NextFunction) => {
         try {
