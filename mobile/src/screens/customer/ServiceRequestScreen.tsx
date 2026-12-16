@@ -46,7 +46,7 @@ const CALL_SLOTS: Array<{ slot: string; startHour: number }> = [
     { slot: '12 – 1 PM', startHour: 12 }, { slot: '2 – 3 PM', startHour: 14 }, { slot: '3 – 4 PM', startHour: 15 },
     { slot: '4 – 5 PM', startHour: 16 }, { slot: '5 – 6 PM', startHour: 17 }, { slot: '6 – 7 PM', startHour: 18 },
 ];
-import { payWithGateway, confirmPayment, handlePaymentError } from '../../services/payment';
+import { payWithGateway, confirmPayment } from '../../services/payment';
 import { customerApi } from '../../api/customer.api';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
@@ -391,9 +391,19 @@ export function ServiceRequestScreen({ navigation, route }: Props) {
                                                     }) }]
                                                 );
                                             } catch (err: any) {
-                                                handlePaymentError(err);
-                                                
-                                                // User backed out of payment — silently delete the draft booking
+                                                // The server answered (the confirm step): money may have moved. Never
+                                                // cancel the booking here; the gateway's notification settles it.
+                                                if (err?.response) {
+                                                    Alert.alert(
+                                                        'Confirming your payment',
+                                                        'If money left your account, this booking will show as paid in My Bookings within a few minutes. Please do not pay again.',
+                                                        [{ text: 'OK', onPress: () => navigation.reset({ index: 0, routes: [{ name: 'CustomerTabs', state: { routes: [{ name: 'BookingsTab' }] } }] }) }]
+                                                    );
+                                                    return;
+                                                }
+                                                const cancelled = err?.code === 2;
+
+                                                // Not paid — delete the unpaid draft booking
                                                 try {
                                                     await customerApi.cancelServiceRequest(response.data.data.id);
                                                 } catch(cancelErr) {
@@ -401,8 +411,10 @@ export function ServiceRequestScreen({ navigation, route }: Props) {
                                                 }
 
                                                 Alert.alert(
-                                                    'Payment Cancelled',
-                                                    'Your booking was not created because the payment was cancelled. Please try again.',
+                                                    cancelled ? 'Payment Cancelled' : 'Payment could not start',
+                                                    cancelled
+                                                        ? 'Your booking was not created because the payment was cancelled. Please try again.'
+                                                        : `Your booking was not created. ${err?.description || err?.message || 'The payment did not open.'}${err?.code ? ` (${err.code})` : ''}`,
                                                     [{ text: 'OK' }]
                                                 );
                                             }
