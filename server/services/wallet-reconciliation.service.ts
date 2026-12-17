@@ -38,7 +38,8 @@ export interface WalletIssue {
     code:
     | 'HOLD_MISMATCH'          // balance_hold disagrees with unreleased holds
     | 'LEDGER_BREAK'           // the v2 before/after chain is discontinuous
-    | 'NEGATIVE_BALANCE'       // should never happen
+    | 'NEGATIVE_BALANCE'       // below zero with no cash-job fee to explain it
+    | 'CASH_FEE_OWED'          // below zero only through cash-job fees: money owed, not drift (info)
     | 'BALANCE_WITHOUT_LEDGER' // money present, no v2 history at all
     | 'OVERDUE_HOLD'           // past its release date, still held
     | 'V1_ONLY_ACTIVITY'       // history the partner's app cannot show them
@@ -96,7 +97,7 @@ export async function reconcileWallets(partnerId?: number): Promise<Reconciliati
     const reports: WalletReport[] = [];
     const totals: Record<string, number> = {
         HOLD_MISMATCH: 0, LEDGER_BREAK: 0, NEGATIVE_BALANCE: 0,
-        BALANCE_WITHOUT_LEDGER: 0, OVERDUE_HOLD: 0, V1_ONLY_ACTIVITY: 0, UNRECORDED_RELEASE: 0,
+        BALANCE_WITHOUT_LEDGER: 0, OVERDUE_HOLD: 0, V1_ONLY_ACTIVITY: 0, UNRECORDED_RELEASE: 0, CASH_FEE_OWED: 0,
     };
     let totalHoldDrift = 0;
 
@@ -219,12 +220,28 @@ export async function reconcileWallets(partnerId?: number): Promise<Reconciliati
             });
         }
 
-        // ── 3. States that should be impossible.
+        // ── 3. Below zero. A cash job takes UniteFix's fee from the wallet even
+        //       past zero (job-settlement: allowNegative), so a technician who
+        //       keeps the customer's cash can owe money: recovered from later
+        //       online earnings. That is a debt, not drift, when the chain is
+        //       unbroken and every step into the negative was such a fee.
+        //       Anything else below zero, or a negative hold, stays critical.
         if (available < 0 || held < 0) {
-            issues.push({
-                code: 'NEGATIVE_BALANCE', severity: 'critical',
-                detail: `Negative balance: available ₹${available.toFixed(2)}, held ₹${held.toFixed(2)}.`,
-            });
+            const intoNegative = v2.filter(t => money(t.balance_available_after) < 0
+                && money(t.balance_available_after) < money(t.balance_available_before));
+            const owed = held >= 0 && v2.length > 0
+                && !issues.some(i => i.code === 'LEDGER_BREAK')
+                && intoNegative.every(t => t.transaction_type === 'commission_deduction');
+            issues.push(owed
+                ? {
+                    code: 'CASH_FEE_OWED', severity: 'info',
+                    detail: `Owes UniteFix ₹${(-available).toFixed(2)} from cash-job fees `
+                        + `(${intoNegative.length} entr${intoNegative.length === 1 ? 'y' : 'ies'}); recovered from later online earnings.`,
+                }
+                : {
+                    code: 'NEGATIVE_BALANCE', severity: 'critical',
+                    detail: `Negative balance: available ₹${available.toFixed(2)}, held ₹${held.toFixed(2)}.`,
+                });
         }
 
         if (v2.length === 0 && (available > 0 || held > 0)) {

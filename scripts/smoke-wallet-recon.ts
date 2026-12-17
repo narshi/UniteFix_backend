@@ -123,9 +123,45 @@ async function main() {
         const hm10 = r10.reports[0]?.issues.find(i => i.code === 'HOLD_MISMATCH');
         check('…and ₹9 held beyond an open dispute is still flagged', hm10?.diff === '+₹9.00' && /open dispute holds \(₹243\.30\)/.test(hm10?.detail ?? ''), JSON.stringify(r10.reports[0]?.issues));
 
+        // ── 3b. below zero: a cash-job fee debt is owed money, not drift ──
+        const p11 = await partner(`QA Recon Eleven ${stamp}`, '0.00', '-60.00');
+        await row(p11, 'a', 'hold_credit', '20.00', ['0.00', '0.00'], ['0.00', '20.00'], ago(60), { isReleased: false, releaseDate: new Date(Date.now() + 86_400_000) });
+        await row(p11, 'b', 'commission_deduction', '54.24', ['0.00', '-54.24'], ['20.00', '20.00'], ago(50));
+        await row(p11, 'c', 'commission_deduction', '25.76', ['-54.24', '-80.00'], ['20.00', '20.00'], ago(40));
+        await row(p11, 'd', 'release', '20.00', ['-80.00', '-60.00'], ['20.00', '0.00'], ago(30));
+        await db.execute(sql`UPDATE wallet_transactions_v2 SET is_released = true WHERE partner_id = ${p11} AND transaction_type = 'hold_credit'`);
+        const i11 = (await reconcileWallets(p11)).reports[0]?.issues ?? [];
+        check('cash-job fees below zero: CASH_FEE_OWED, information only', i11.length === 1 && i11[0].code === 'CASH_FEE_OWED' && i11[0].severity === 'info'
+            && /Owes UniteFix ₹60\.00 from cash-job fees \(2 entries\)/.test(i11[0].detail), JSON.stringify(i11));
+
+        const p12 = await partner(`QA Recon Twelve ${stamp}`, '0.00', '-30.00');
+        await row(p12, 'a', 'commission_deduction', '10.00', ['0.00', '-10.00'], ['0.00', '0.00'], ago(50));
+        await row(p12, 'b', 'adjustment', '20.00', ['-10.00', '-30.00'], ['0.00', '0.00'], ago(40));
+        const i12 = (await reconcileWallets(p12)).reports[0]?.issues ?? [];
+        check('…but a step below zero that is not a cash-job fee stays NEGATIVE_BALANCE, critical', i12.some(i => i.code === 'NEGATIVE_BALANCE' && i.severity === 'critical')
+            && !i12.some(i => i.code === 'CASH_FEE_OWED'), JSON.stringify(i12));
+
+        const p13 = await partner(`QA Recon Thirteen ${stamp}`, '0.00', '-90.00');
+        await row(p13, 'a', 'commission_deduction', '54.24', ['0.00', '-54.24'], ['0.00', '0.00'], ago(50));
+        const i13 = (await reconcileWallets(p13)).reports[0]?.issues ?? [];
+        check('…and a cash-job fee with a broken chain behind it stays critical', i13.some(i => i.code === 'LEDGER_BREAK') && i13.some(i => i.code === 'NEGATIVE_BALANCE')
+            && !i13.some(i => i.code === 'CASH_FEE_OWED'), JSON.stringify(i13));
+
+        const p14 = await partner(`QA Recon Fourteen ${stamp}`, '-5.00', '-54.24');
+        await row(p14, 'a', 'commission_deduction', '54.24', ['0.00', '-54.24'], ['0.00', '0.00'], ago(50));
+        const i14 = (await reconcileWallets(p14)).reports[0]?.issues ?? [];
+        check('…and a negative hold is always critical', i14.some(i => i.code === 'NEGATIVE_BALANCE' && i.severity === 'critical'), JSON.stringify(i14));
+
         // ── 4. the admin view ──
         const sa = await makeSuperAdmin(stamp); adminId = sa.id;
         const S = await api.login(sa.username, sa.password);
+        const lg = await api.get(`/api/admin/security/wallet-ledger?partnerId=${p11}`, S);
+        const lgBody = JSON.stringify(lg.body ?? {});
+        check('super admin: GET wallet-ledger gives the wallet and its rows, oldest first', lg.status === 200 && lg.body?.data?.wallet?.balance_available === '-60.00'
+            && lg.body.data.v2.length === 4 && lg.body.data.v2[0].type === 'hold_credit' && Array.isArray(lg.body.data.v1), `${lg.status} ${lgBody.slice(0, 200)}`);
+        check('…with no phone, bank details or metadata', !/phone|bank|metadata/i.test(lgBody), lgBody.slice(0, 200));
+        check('…refuses without a sign-in, and needs a partnerId', (await api.get(`/api/admin/security/wallet-ledger?partnerId=${p11}`, null as any)).status === 401
+            && (await api.get('/api/admin/security/wallet-ledger', S)).status === 400);
         const v = await api.get(`/api/admin/security/wallet-recon?partnerId=${p3}`, S);
         check('super admin: GET wallet-recon gives the full report for one wallet', v.status === 200 && v.body?.data?.walletsChecked === 1
             && v.body.data.reports[0]?.issues?.some((i: any) => i.code === 'LEDGER_BREAK' && i.detail.includes(`#${c3.id}`)), `${v.status} ${JSON.stringify(v.body).slice(0, 200)}`);
