@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { StuckPayments } from "@/components/admin/stuck-payments";
+import { WalletLedger } from "@/components/admin/wallet-ledger";
 import {
   useTableQuery, DataToolbar, DataPagination, SortableHeader,
   useRowSelection, BulkActionBar, SelectAllCheckbox, RowCheckbox,
@@ -70,6 +71,9 @@ export default function PaymentsPage() {
 
       {/* Safety net for QR payments that were made but never settled. */}
       <StuckPayments />
+
+      {/* Read-only, super admin only: each wallet against its ledger. */}
+      <WalletLedger />
 
       <Card className="glass-card border-[rgba(255,255,255,0.08)] relative z-10 stagger-enter">
         <CardHeader className="flex flex-col gap-4 border-b border-[rgba(255,255,255,0.06)] bg-[rgba(255,255,255,0.01)] rounded-t-xl">
