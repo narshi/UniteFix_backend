@@ -3,7 +3,7 @@
     "name": "UniteFix",
     "slug": "unitefix-mobile",
     "scheme": "unitefix",
-    "version": "1.0.42",
+    "version": "1.0.43",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -25,7 +25,7 @@
     },
     "android": {
       "package": "com.unitefix.app",
-      "versionCode": 43,
+      "versionCode": 44,
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
       ],
