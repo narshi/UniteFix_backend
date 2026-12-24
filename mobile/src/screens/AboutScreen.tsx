@@ -8,7 +8,8 @@ import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Linking, Platform } from 'react-native';
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
-import { Wrench, Router, ShoppingBag, Sparkles, Newspaper, Phone, Mail, Globe, Shield, ChevronRight, BadgeCheck, Clock, Home } from 'lucide-react-native';
+import { Wrench, Router, ShoppingBag, Sparkles, Newspaper, Phone, Mail, Globe, Shield, ChevronRight, BadgeCheck, Clock, Home, Award, UserCheck } from 'lucide-react-native';
+import { COMPANY, RECOGNITIONS } from '../constants/company';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { ScreenHeader } from '../components/ui';
 import { colors } from '../theme/colors';
@@ -19,8 +20,8 @@ import { useAuthStore } from '../stores/auth.store';
 
 type Props = NativeStackScreenProps<any, 'About'>;
 
-const SUPPORT_PHONE = '+91 94488 50679';
-const SUPPORT_EMAIL = 'support@unitefix.com';
+const SUPPORT_PHONE = COMPANY.phone;
+const SUPPORT_EMAIL = COMPANY.email;
 const WEBSITE = 'https://unitefix.com';
 
 /** "1.0.29 (30)" from the installed build; the app config when running in development. */
@@ -98,6 +99,42 @@ export function AboutScreen({ navigation }: Props) {
                 </View>
 
                 <View style={styles.card}>
+                    <Text style={styles.cardTitle}>Grievance officer</Text>
+                    <View style={styles.offer}>
+                        <View style={styles.offerIcon}><UserCheck size={18} color={colors.primary} /></View>
+                        <View style={styles.grow}>
+                            <Text style={styles.offerTitle}>{COMPANY.grievanceOfficer.name}, {COMPANY.grievanceOfficer.designation}</Text>
+                            <Text style={styles.offerText}>{COMPANY.grievanceOfficer.commitment}</Text>
+                        </View>
+                    </View>
+                    <LinkRow icon={<Phone size={18} color={colors.primary} />} label={COMPANY.grievanceOfficer.phone} onPress={() => open(`tel:${COMPANY.grievanceOfficer.phone.replace(/\s/g, '')}`)} />
+                    <LinkRow icon={<Mail size={18} color={colors.primary} />} label={COMPANY.grievanceOfficer.email} onPress={() => open(`mailto:${COMPANY.grievanceOfficer.email}?subject=${encodeURIComponent('Grievance')}`)} last />
+                </View>
+
+                <View style={styles.card}>
+                    <Text style={styles.cardTitle}>Recognitions</Text>
+                    {RECOGNITIONS.map((r, i) => (
+                        <TouchableOpacity key={r.title} style={[styles.offer, i < RECOGNITIONS.length - 1 && styles.rowBorder]} onPress={() => open(r.verifyUrl)}
+                            accessibilityRole="link" accessibilityLabel={`${r.title}. ${r.detail}. Opens the issuer's site to verify.`}>
+                            <View style={styles.offerIcon}><Award size={18} color={colors.primary} /></View>
+                            <View style={styles.grow}>
+                                <Text style={styles.offerTitle}>{r.title}</Text>
+                                <Text style={styles.offerText} selectable>{r.detail}</Text>
+                            </View>
+                        </TouchableOpacity>
+                    ))}
+                </View>
+
+                <View style={styles.card}>
+                    <Text style={styles.cardTitle}>Company information</Text>
+                    <InfoRow label="Company" value={COMPANY.legalName} />
+                    <InfoRow label="CIN" value={COMPANY.cin} />
+                    <InfoRow label="GSTIN" value={COMPANY.gstin} last />
+                    <Text style={styles.infoLabel}>Registered office</Text>
+                    <Text style={[styles.body, styles.address]} selectable>{COMPANY.registeredOffice}</Text>
+                </View>
+
+                <View style={styles.card}>
                     <Text style={styles.cardTitle}>App version</Text>
                     <InfoRow label="Version" value={v.version} />
                     {v.build && <InfoRow label="Build" value={v.build} />}
@@ -106,7 +143,7 @@ export function AboutScreen({ navigation }: Props) {
                     <Text style={styles.hint}>Quote “{v.label}” when you contact support. Press and hold a value to copy it.</Text>
                 </View>
 
-                <Text style={styles.footer}>© {new Date().getFullYear()} Unitefix Services Private Limited</Text>
+                <Text style={styles.footer}>© {new Date().getFullYear()} {COMPANY.legalName}</Text>
             </ScrollView>
         </View>
     );
@@ -168,4 +205,5 @@ const styles = StyleSheet.create({
     infoValue: { ...typography.bodyMedium, color: colors.textPrimary, flexShrink: 1, textAlign: 'right' },
     hint: { ...typography.caption, color: colors.textTertiary, marginTop: spacing.sm, lineHeight: 18 },
     footer: { ...typography.caption, color: colors.textTertiary, textAlign: 'center', marginTop: spacing.sm },
+    address: { marginTop: 4, color: colors.textPrimary },
 });
