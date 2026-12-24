@@ -919,8 +919,60 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(serviceRequests.createdAt));
   }
 
+  /**
+   * What the expert sees of the customer, by how far the job has gone.
+   *
+   * Before they accept (created, assigned) the job is an offer, and an offer
+   * does not come with the customer's name, phone, door address or map pin:
+   * only the area (locality, town, pincode), enough to judge the trip. The same
+   * for a job cancelled before they ever reached the customer. Once accepted,
+   * everything they need to get there. Never the start code: the customer
+   * reads it out at the door, which is the proof the expert is really there.
+   */
+  private static readonly BEFORE_ACCEPT = new Set(['created', 'assigned']);
+  private static readonly REGION = /^(india|karnataka|goa|kerala|maharashtra|tamil nadu|andhra pradesh|telangana|gujarat|rajasthan|delhi|new delhi|uttar pradesh|madhya pradesh|west bengal|bihar|odisha|punjab|haryana|assam|jharkhand|chhattisgarh|uttarakhand|himachal pradesh|jammu and kashmir|puducherry)$/i;
+
+  static approxArea(address: string | null | undefined, pincode: string | null | undefined): string {
+    const pin = (pincode && /^\d{6}$/.test(pincode.trim()) ? pincode.trim() : null)
+      ?? (String(address ?? '').match(/\b\d{6}\b(?!.*\b\d{6}\b)/)?.[0] ?? null);
+    // Locality and town: the last two parts with no number in them (house and
+    // street numbers carry digits), leaving out the state and country.
+    const parts = String(address ?? '').split(',')
+      .map(s => s.replace(/\b\d{6}\b/g, '').replace(/[\s-]+$/, '').trim())
+      .filter(s => s && !/\d/.test(s) && !DatabaseStorage.REGION.test(s));
+    const place = parts.slice(-2).join(', ');
+    return [place, pin].filter(Boolean).join(' ') || 'Area shown after you accept';
+  }
+
+  static forExpert<T extends { status: string | null; address?: string | null; pincode?: string | null; reachedAt?: Date | null }>(row: T) {
+    const { handshakeOtp: _code, ...rest } = row as T & { handshakeOtp?: unknown };
+    const status = String(row.status ?? '');
+    const hidden = DatabaseStorage.BEFORE_ACCEPT.has(status) || (status === 'cancelled' && !row.reachedAt);
+    if (!hidden) {
+      return {
+        ...rest,
+        detailsHidden: false,
+        customerPhone: DatabaseStorage.TERMINAL_STATES.includes(status) ? null : (rest as any).customerPhone,
+      };
+    }
+    const area = DatabaseStorage.approxArea(row.address, row.pincode);
+    const offer = status !== 'cancelled';
+    return {
+      ...rest,
+      detailsHidden: true,
+      area,
+      // Apps from before this change print these fields as they are: so the
+      // wording is what an older app shows in place of the details.
+      address: offer ? `${area} (full address after you accept)` : area,
+      customerName: offer ? 'Shown after you accept' : 'Not shared (job cancelled)',
+      customerPhone: null,
+      customerLocation: null,
+      userId: null,
+    };
+  }
+
   async getProviderServiceRequests(providerId: number): Promise<any[]> {
-    return await db
+    const rows = await db
       .select({
         id: serviceRequests.id,
         serviceId: serviceRequests.serviceId,
@@ -962,6 +1014,7 @@ export class DatabaseStorage implements IStorage {
         urgency: serviceRequests.urgency,
         createdAt: serviceRequests.createdAt,
         updatedAt: serviceRequests.updatedAt,
+        pincode: serviceRequests.pincode,
         customerName: users.username,
         customerPhone: users.phone,
       })
@@ -969,6 +1022,7 @@ export class DatabaseStorage implements IStorage {
       .leftJoin(users, eq(serviceRequests.userId, users.id))
       .where(eq(serviceRequests.providerId, providerId))
       .orderBy(desc(serviceRequests.createdAt));
+    return rows.map(r => DatabaseStorage.forExpert(r));
   }
 
   // ── Paginated Service History (with privacy filtering) ──────────────
@@ -1149,6 +1203,7 @@ export class DatabaseStorage implements IStorage {
         urgency: serviceRequests.urgency,
         createdAt: serviceRequests.createdAt,
         updatedAt: serviceRequests.updatedAt,
+        pincode: serviceRequests.pincode,
         customerName: users.username,
         customerPhone: users.phone,
       })
@@ -1159,13 +1214,8 @@ export class DatabaseStorage implements IStorage {
       .limit(limit)
       .offset(offset);
 
-    // Privacy: strip customer phone for terminal states
-    const data = rows.map(row => ({
-      ...row,
-      customerPhone: DatabaseStorage.TERMINAL_STATES.includes(row.status)
-        ? null
-        : row.customerPhone,
-    }));
+    // Privacy: before acceptance, the area only; never the start code; no phone once finished.
+    const data = rows.map(row => DatabaseStorage.forExpert(row));
 
     return { data, total };
   }

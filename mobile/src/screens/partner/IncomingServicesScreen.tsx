@@ -66,7 +66,7 @@ function AssignmentCard({ item, onPress, t }: { item: Assignment; onPress: () =>
 
             <View style={styles.infoRow}>
                 <MapPin size={13} color={colors.textSecondary} />
-                <Text style={styles.infoText} numberOfLines={1}>{item.address}</Text>
+                <Text style={styles.infoText} numberOfLines={1}>{item.detailsHidden ? (item.area ?? item.address) : item.address}</Text>
             </View>
             <View style={styles.cardFooter}>
                 <View style={[styles.infoRow, styles.footerDate]}>

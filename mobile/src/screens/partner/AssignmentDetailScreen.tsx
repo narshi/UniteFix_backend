@@ -24,7 +24,7 @@ import * as ExpoLocation from 'expo-location';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
     ArrowLeft, User, Phone, MapPin, Calendar, Navigation2,
-    CheckCircle, XCircle, Play, KeyRound, Banknote, QrCode
+    CheckCircle, XCircle, Play, KeyRound, Banknote, QrCode, Lock
 } from 'lucide-react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { usePublicConfig } from '../../hooks/useCustomerData';
@@ -127,8 +127,10 @@ export function AssignmentDetailScreen({ navigation, route }: Props) {
             }
         }
 
-        // Fallback to geocoding if customerLocation is missing or invalid
-        if (assignment?.address) {
+        // Fallback to geocoding if customerLocation is missing or invalid.
+        // Not before acceptance: the address is only the area then, and a pin
+        // in the middle of town would read as the customer's door.
+        if (assignment?.address && !assignment.detailsHidden) {
             ExpoLocation.geocodeAsync(assignment.address)
                 .then((results) => {
                     if (results.length > 0) {
@@ -140,7 +142,7 @@ export function AssignmentDetailScreen({ navigation, route }: Props) {
                 })
                 .catch((err) => { if (__DEV__) console.log('[MAP] Geocode failed:', err.message); });
         }
-    }, [assignment?.address, assignment?.customerLocation]);
+    }, [assignment?.address, assignment?.customerLocation, assignment?.detailsHidden]);
 
     // Generate dynamic QR Code automatically when entering pending_payment state
     const handleGenerateQr = () => {
@@ -341,7 +343,7 @@ export function AssignmentDetailScreen({ navigation, route }: Props) {
                     </View>
                     <View style={styles.metaRow}>
                         <MapPin size={14} color={colors.textSecondary} style={styles.metaIcon} />
-                        <Text style={styles.metaText}>{assignment.address}</Text>
+                        <Text style={styles.metaText}>{assignment.detailsHidden ? (assignment.area ?? assignment.address) : assignment.address}</Text>
                     </View>
                 </View>
 
@@ -377,7 +379,23 @@ export function AssignmentDetailScreen({ navigation, route }: Props) {
                     </View>
                 )}
 
-                {/* Customer info */}
+                {/* Before acceptance the job is an offer: the area, not the customer. */}
+                {assignment.detailsHidden ? (
+                <View style={styles.card}>
+                    <Text style={styles.sectionTitle}>Customer</Text>
+                    <View style={styles.customerRow}>
+                        <View style={styles.customerAvatar}>
+                            <Lock size={20} color={colors.primary} />
+                        </View>
+                        <View style={styles.customerInfo}>
+                            <Text style={styles.customerName}>{assignment.status === 'cancelled' ? 'Not shared' : 'Shown after you accept'}</Text>
+                            <Text style={styles.phoneText}>{assignment.status === 'cancelled'
+                                ? 'This job was cancelled before your visit.'
+                                : 'Name, phone, full address and map appear once the job is yours.'}</Text>
+                        </View>
+                    </View>
+                </View>
+                ) : (
                 <View style={styles.card}>
                     <Text style={styles.sectionTitle}>Customer</Text>
                     <View style={styles.customerRow}>
@@ -408,6 +426,8 @@ export function AssignmentDetailScreen({ navigation, route }: Props) {
                         )}
                     </View>
                 </View>
+
+                )}
 
                 {/* A paused job (when they come back) and a follow-up (what the last visit found). */}
                 <JobProgressNotes assignment={assignment} />

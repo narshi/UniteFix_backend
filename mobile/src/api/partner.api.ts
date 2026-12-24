@@ -15,6 +15,9 @@ export interface Assignment {
     model?: string;
     description: string;
     status: string;
+    /** Before the expert accepts: no name, phone, door address or pin; `area` only. */
+    detailsHidden?: boolean;
+    area?: string;
     customerName: string;
     customerPhone: string;
     address: string;
